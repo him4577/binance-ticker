@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Binance Ticker</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<style>
+  @font-face { font-family: "PretendardL"; src: url("fonts/Pretendard-Light.otf"); font-weight: 300; }
+  @font-face { font-family: "PretendardL"; src: url("fonts/Pretendard-Regular.otf"); font-weight: 400; }
+  :root { --bg:#000; --fg:#bbb; --up:#2ecc71; --dn:#ff5c5c; --dim:#666; --line:#1f1f1f; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); }
+  body { font: 300 13px "Pretendard", "PretendardL", "Malgun Gothic", sans-serif; display:flex; flex-direction:column; }
+  .bar { display:flex; align-items:center; gap:18px; padding:8px 14px; border-bottom:1px solid var(--line); white-space:nowrap; flex-wrap:wrap; }
+  .coin { cursor:pointer; display:flex; gap:6px; align-items:baseline; padding:2px 6px; border-radius:4px; }
+  .coin:hover { background:#111; }
+  .coin .sym { color:var(--dim); font-size:12px; }
+  .coin.on .sym { color:var(--fg); }
+  .px { font-size:18px; font-variant-numeric:tabular-nums; min-width:96px; display:inline-block; }
+  .up { color:var(--up); } .dn { color:var(--dn); }
+  .clock { color:var(--dim); font-variant-numeric:tabular-nums; margin-left:auto; }
+  .head { display:flex; align-items:center; gap:10px; padding:6px 14px 2px; white-space:nowrap; flex-wrap:wrap; font-size:12px; }
+  .head .btn { cursor:pointer; color:var(--dim); user-select:none; }
+  .head .btn:hover { color:#ddd; }
+  .head .btn.on { color:var(--fg); }
+  .head .title { color:var(--dim); cursor:pointer; }
+  .head .title:hover { color:var(--fg); }
+  .ivs { display:flex; gap:8px; margin-left:auto; }
+  #wrap { flex:1; position:relative; min-height:260px; padding:0 8px 8px; }
+  canvas { display:block; width:100%; height:100%; cursor:none; touch-action:none; -webkit-user-select:none; user-select:none; }
+  canvas.drag { cursor:grabbing; }
+  .note { color:#444; font-size:11px; padding:0 14px 8px; }
+  .note .touch { display:none; }
+  /* 휴대폰 */
+  @media (max-width: 640px), (pointer: coarse) {
+    html, body { height:100%; overflow:hidden; overscroll-behavior:none; }
+    .bar { gap:10px; padding:8px 10px 6px; }
+    .px { font-size:17px; min-width:84px; }
+    .clock { width:100%; margin-left:0; font-size:12px; order:3; }
+    .head { gap:4px 12px; padding:4px 10px 4px; font-size:13px; }
+    .head .btn, .head .title { padding:6px 2px; }
+    .ivs { width:100%; margin-left:0; justify-content:space-between; gap:0; }
+    .ivs .btn { padding:8px 4px; font-size:13px; }
+    #wrap { padding:0 4px 4px; min-height:200px; }
+    .note .mouse { display:none; } .note .touch { display:inline; }
+  }
+</style>
+</head>
+<body>
+<div class="bar">
+  <div class="coin" data-s="BTCUSDT"><span class="sym">BTC</span><span class="px" id="px-BTCUSDT">…</span></div>
+  <div class="coin" data-s="ETHUSDT"><span class="sym">ETH</span><span class="px" id="px-ETHUSDT">…</span></div>
+  <span class="clock" id="clock"></span>
+</div>
+<div class="head">
+  <span class="title" id="title">BTC PERP</span>
+  <span class="btn" id="b-ohlc">OHLC</span>
+  <span class="btn" id="b-cloud">구름대</span>
+  <span class="btn" id="b-dia">다이아</span>
+  <span style="color:var(--dim)">FR</span><span id="fr" style="min-width:70px"></span>
+  <span class="ivs" id="ivs"></span>
+</div>
+<div id="wrap"><canvas id="cv"></canvas></div>
+<div class="note"><span class="mouse">드래그: 좌우 이동 · 휠: 확대/축소 · 더블클릭: 최신으로 · 제목 클릭: BTC ↔ ETH · 바이낸스 무기한 선물 실시간</span><span class="touch">끌기: 이동 · 두 손가락: 확대/축소 · 톡: 십자선 · 두 번 톡: 최신</span></div>
+<script>
+"use strict";
+// ================= 설정 =================
+const SYMS = ["BTCUSDT", "ETHUSDT"];
+const REST = "https://fapi.binance.com/fapi/v1/klines";
+const INTERVALS = { "1m": 60e3, "3m": 180e3, "5m": 300e3, "15m": 900e3, "1h": 3600e3, "2h": 7200e3,
+                    "4h": 14400e3, "1d": 86400e3, "3d": 259200e3, "1w": 604800e3 };
+const IV_LABEL = { "1d": "1D", "3d": "3D", "1w": "1W" };
+const DAILY = ["1d", "3d", "1w"];
+const UP = "#2ecc71", DN = "#ff5c5c", FG = "#bbbbbb", DIM = "#666666", GRID = "#1a1a1a", CROSS = "#555555", CROSS_C = "#9a9a9a";
+const CANDLES = 60, MIN_VIEW = 15, MAX_VIEW = 500, MAX_KEEP = 3000, OLDER_BATCH = 500, PAD_R = 14;
+const cfg = Object.assign({ sym: "BTCUSDT", interval: "1m", view: 60, ohlc: true, cloud: true, dia: true },
+  (() => { try { return JSON.parse(localStorage.getItem("bticker") || "{}"); } catch (e) { return {}; } })());
+if (!INTERVALS[cfg.interval]) cfg.interval = "1m";
+const save = () => { try { localStorage.setItem("bticker", JSON.stringify(cfg)); } catch (e) {} };
+
+const fmt = p => p >= 1000 ? p.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+                           : p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const pad = n => String(n).padStart(2, "0");
+function fmtTime(ms) {
+  const d = new Date(ms);
+  return DAILY.includes(cfg.interval) ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+                                      : `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function fetchKlines(sym, iv, limit, end, start) {
+  let url = `${REST}?symbol=${sym}&interval=${iv}&limit=${limit}`;
+  if (start != null) url += `&startTime=${start}`;
+  if (end != null) url += `&endTime=${end}`;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("http " + r.status);
+  return (await r.json()).map(k => [+k[0], +k[1], +k[2], +k[3], +k[4], +k[5]]);
+}
+async function fetchMany(sym, tf, total, pause = 0) {
+  const out = new Map(); let end = null;
+  while (out.size < total) {
+    const rows = await fetchKlines(sym, tf, 1500, end);
+    if (!rows.length) break;
+    for (const r of rows) out.set(r[0], r);
+    end = rows[0][0] - 1;
+    if (rows.length < 1500) break;
+    if (pause) await sleep(pause);
+  }
+  return [...out.keys()].sort((a, b) => a - b).map(t => out.get(t)).slice(-total);
+}
+
+// ================= 실시간 가격 (체결 + 펀딩비) =================
+const latest = {}, prevPx = {}, funding = {};
+function connect() {
+  const streams = SYMS.map(s => s.toLowerCase()).map(s => `${s}@aggTrade/${s}@markPrice@1s`).join("/");
+  const ws = new WebSocket(`wss://fstream.binance.com/market/stream?streams=${streams}`);
+  ws.onmessage = e => {
+    const d = JSON.parse(e.data).data;
+    if (d.e === "markPriceUpdate") funding[d.s] = [+d.r, +d.T];
+    else latest[d.s] = d.p;
+  };
+  ws.onclose = () => setTimeout(connect, 1000);
+}
+connect();
+
+// ================= 구름대 공식 (데스크톱 앱과 같음) =================
+const CLOUD_SPECS = [["white", "1m", ["LEARN", [-4.63545, 1.34668, 2.54272, 1.17343, 0.06301, 1.40607, 0.80355, -10.7489, -3.11988, 0.00132], 1.0379], null, ["#eeeeee", "#a6a6a6"]], ["green", "5m", ["LEARN", [-10.0693, 1.66191, 1.01437, 0.4248, -0.17074, 0.50446, 1.01049, -13.57765, 4.31035, 0.01132], 0.9907], null, ["#00e070", "#00a050"]], ["orange", "15m", ["LEARN3", [-12.80734, 0.09733, 1.44382, 1.36265, 0.09874, 0.52148, 0.02921, 0.68434, -0.06985, -0.1126, 1.18469, -12.99401, 0.27894, -0.01018], 0.9617], null, ["#f89800", "#b86a00"]], ["teal", "1h", ["LEARN3", [-2.81805, -0.31059, 1.47763, 1.41289, 1.37088, -0.13881, 0.00918, 1.00132, -1.4786, 0.59899, 1.60471, -17.01743, -2.96741, -0.01319], 0.9995], null, ["#00b8d0", "#00879a"]], ["mag", "4h", ["LEARN3", [-6.06084, 2.13391, 1.3513, 1.2037, -0.89301, -0.28271, 0.03069, 0.51779, 1.87613, 1.36159, 1.43663, -15.62854, -2.76786, -0.02564], 1.0242], null, ["#e040f8", "#a030c0"]]];
+const SYM_OVERRIDE = { "ETHUSDT": { "teal": ["LEARN3", [-3.48227, -0.54333, 1.50566, 1.52324, 1.7887, -0.34866, -0.01574, 1.41069, -1.14022, 2.20052, 1.66066, -9.22797, -3.11115, 0.00579], 0.9995] } };
+const specsFor = sym => CLOUD_SPECS.map(([n, tf, sp, w, cols]) => [n, tf, (SYM_OVERRIDE[sym] || {})[n] || sp, w, cols]);
+const BASE_MS = { "1m": 60e3, "5m": 300e3, "15m": 900e3, "1h": 3600e3, "4h": 14400e3 };
+const BASE_COUNT = { "1m": 3000, "5m": 3000, "15m": 3000, "1h": 3000, "4h": 3000 };
+const HIST_COUNT = { "1m": 3000, "5m": 17280, "15m": 30000, "1h": 9000, "4h": 4500 };
+
+function feats(ks) {
+  const n = ks.length, x = ks.map(k => k[4]), h = ks.map(k => k[2]), l = ks.map(k => k[3]);
+  const cs = new Float64Array(n);
+  for (let i = 1; i < n; i++) cs[i] = cs[i - 1] + Math.abs(x[i] - x[i - 1]);
+  const er = m => { const o = new Float64Array(n); for (let i = m; i < n; i++) o[i] = Math.abs(x[i] - x[i - m]) / Math.max(cs[i] - cs[i - m], 1e-9); return o; };
+  const tr = new Float64Array(n); tr[0] = h[0] - l[0];
+  for (let i = 1; i < n; i++) tr[i] = Math.max(h[i] - l[i], Math.abs(h[i] - x[i - 1]), Math.abs(l[i] - x[i - 1]));
+  const rma = m => { const o = new Float64Array(n); let v = tr[0]; for (let i = 0; i < n; i++) { v = v + (tr[i] - v) / m; o[i] = v; } return o; };
+  const a10 = rma(10), a50 = rma(50), a100 = rma(100), a200 = rma(200);
+  const sg = d => (d > 0) - (d < 0);
+  const mom = new Float64Array(n), m50 = new Float64Array(n), vr = new Float64Array(n), vr2 = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    mom[i] = sg(i >= 10 ? x[i] - x[i - 10] : x[i] - x[0]);
+    m50[i] = sg(x[i] - (i >= 50 ? x[i - 50] : x[0]));
+    vr[i] = a10[i] / Math.max(a100[i], 1e-9); vr2[i] = a50[i] / Math.max(a200[i], 1e-9);
+  }
+  return { x, er10: er(10), er30: er(30), er100: er(100), er200: er(200), a50, vr, vr2, mom, m50 };
+}
+function alpha(model, p, f, i, xi, yPrev) {
+  const d = xi - yPrev, s = (d > 0) - (d < 0), a50 = Math.max(f.a50[i], 1e-9);
+  let z, amin, amax;
+  if (model === "LEARN") {
+    z = p[0] + p[1] * f.er10[i] + p[2] * f.er30[i] + p[3] * f.er100[i] + p[4] * Math.min(Math.abs(d) / a50, 10) + p[5] * f.vr[i] + p[6] * s * f.mom[i];
+    amin = Math.exp(p[7]); amax = amin + Math.exp(p[8]);
+  } else {
+    const r = d / a50;
+    z = p[0] + p[1] * f.er10[i] + p[2] * f.er30[i] + p[3] * f.er100[i] + p[4] * f.er200[i] + p[5] * Math.min(Math.abs(r), 10)
+      + p[6] * Math.max(-10, Math.min(10, r)) + p[7] * f.vr[i] + p[8] * f.vr2[i] + p[9] * s * f.mom[i] + p[10] * s * f.m50[i];
+    amin = Math.exp(p[11]); amax = Math.min(amin + Math.exp(p[12]), 1);
+  }
+  z = Math.max(-30, Math.min(30, z));
+  return Math.min(amin + (amax - amin) / (1 + Math.exp(-z)), 1);
+}
+
+class CloudData {
+  constructor(sym) { this.sym = sym; this.k = {}; this.ends = {}; this.mids = {}; this.halfs = {}; this.state = {}; this.fetched = 0; this.busy = false; this.hist = null; this.ver = 0; }
+  compute(k) {
+    const out = { k, ends: {}, mids: {}, halfs: {}, state: {} };
+    for (const tf in k) out.ends[tf] = k[tf].map(r => r[0] + BASE_MS[tf]);
+    for (const [name, tf, spec] of specsFor(this.sym)) {
+      const ks = k[tf]; if (!ks || !ks.length) continue;
+      const [model, p, kw] = spec, f = feats(ks), x = f.x, raw = new Float64Array(x.length);
+      let y = x[0]; raw[0] = y;
+      for (let i = 1; i < x.length; i++) { y = y + alpha(model, p, f, i, x[i], y) * (x[i] - y); raw[i] = y; }
+      const c = p[p.length - 1];
+      out.state[name] = [raw, f, model, p];
+      out.mids[name] = Array.from(raw, v => v * (1 + c));
+      out.halfs[name] = Array.from(f.a50, a => kw * a / 2);
+    }
+    Object.assign(this, out); this.ver++;
+  }
+  async refresh() {
+    if (this.busy || Date.now() - this.fetched < 60e3) return;
+    this.busy = true;
+    try {
+      if (!this.hist) {
+        const k = {};
+        for (const tf in BASE_COUNT) k[tf] = await fetchMany(this.sym, tf, BASE_COUNT[tf]);
+        this.compute(k); this.fetched = Date.now(); redrawAll();
+        const hist = {};
+        for (const tf in HIST_COUNT) {
+          const rows = HIST_COUNT[tf] > BASE_COUNT[tf] ? await fetchMany(this.sym, tf, HIST_COUNT[tf], 250) : k[tf];
+          hist[tf] = new Map(rows.map(r => [r[0], r]));
+        }
+        this.hist = hist;
+      } else {
+        for (const tf in HIST_COUNT) for (const r of await fetchKlines(this.sym, tf, 1500)) this.hist[tf].set(r[0], r);
+      }
+      const k = {};
+      for (const tf in HIST_COUNT) {
+        const ts = [...this.hist[tf].keys()].sort((a, b) => a - b).slice(-HIST_COUNT[tf]);
+        const m = new Map(ts.map(t => [t, this.hist[tf].get(t)])); this.hist[tf] = m;
+        k[tf] = ts.map(t => m.get(t));
+      }
+      this.compute(k); this.fetched = Date.now(); redrawAll();
+    } catch (e) { this.fetched = Date.now() - 50e3; }
+    this.busy = false;
+  }
+  at(name, te, price) {
+    const sp = specsFor(this.sym).find(s => s[0] === name); if (!sp) return null;
+    const tf = sp[1], ks = this.k[tf], ends = this.ends[tf], mids = this.mids[name];
+    if (!ks || !mids) return null;
+    if (te > Date.now()) {
+      const i = ks.length - 1, [raw, f, model, p] = this.state[name];
+      const y = raw[i - 1] + alpha(model, p, f, i, price, raw[i - 1]) * (price - raw[i - 1]);
+      return [y * (1 + p[p.length - 1]), this.halfs[name][i]];
+    }
+    let lo = 0, hi = ends.length;                      // ends[j] <= te 인 마지막 j
+    while (lo < hi) { const m = (lo + hi) >> 1; if (ends[m] <= te) lo = m + 1; else hi = m; }
+    const j = lo - 1;
+    if (j < 0 || mids[j] == null) return null;
+    return [mids[j], this.halfs[name][j]];
+  }
+}
+
+// ================= 다이아 (데스크톱 앱과 같은 규칙) =================
+const DIA_RULES = {
+  "1m": [{ kind: "lime", side: "low", rsi: 20, z: -1.5, vol: 1.0 }, { kind: "mag", side: "high", rsi: 75, z: 2.0 }],
+  "5m": [{ kind: "blue", side: "low", rsi: 25, z: -1.5, drop24: -2.0 }, { kind: "lime", side: "low", rsi: 25, z: -3.0 },
+         { kind: "mag", side: "high", rsi: 70, z: 2.5, rise12: 1.0 }],
+  "15m": [{ kind: "blue", side: "low", rsi: 20, z: -1.5, vol: 1.0 }, { kind: "lime", side: "low", rsi: 25, z: -1.5, vol: 1.2 },
+          { kind: "mag", side: "high", rsi: 70, z: 2.5, rise12: 1.0 }],
+};
+DIA_RULES["3m"] = DIA_RULES["5m"];
+const DIA_COLOR = { blue: "#0070f8", lime: "#48f800", mag: "#f800d0" }, DIA_SIZE = { blue: 5, lime: 3.5, mag: 3.5 };
+function calcDiamonds(cs, iv) {
+  const rules = DIA_RULES[iv], out = new Map(), n = cs.length - 1;
+  if (!rules || n < 40) return out;
+  const h = cs.map(k => k[2]), l = cs.map(k => k[3]), c = cs.map(k => k[4]), v = cs.map(k => k[5] || 0);
+  const rsi = new Array(c.length).fill(50); let up = 0, dn = 0;
+  for (let i = 1; i < c.length; i++) {
+    const d = c[i] - c[i - 1]; up = (up * 13 + Math.max(d, 0)) / 14; dn = (dn * 13 + Math.max(-d, 0)) / 14;
+    rsi[i] = dn ? 100 - 100 / (1 + up / dn) : 100;
+  }
+  let prev = null;
+  for (let i = 25; i < n; i++) {
+    let m = 0; for (let j = i - 19; j <= i; j++) m += c[j]; m /= 20;
+    let sd = 0; for (let j = i - 19; j <= i; j++) sd += (c[j] - m) ** 2; sd = Math.sqrt(sd / 20) || 1e-9;
+    let vm = 0; for (let j = i - 19; j <= i; j++) vm += v[j]; vm = vm / 20 || 1e-9;
+    const volz = v[i] / vm, low3 = l[i] <= Math.min(...l.slice(i - 3, i + 1)), high3 = h[i] >= Math.max(...h.slice(i - 3, i + 1));
+    let hit = null;
+    for (const r of rules) {
+      if (r.side === "low") {
+        if (!(rsi[i] < r.rsi && (l[i] - m) / sd < r.z && low3)) continue;
+        if (r.drop24 != null && !((l[i] / Math.max(...h.slice(i - 23, i + 1)) - 1) * 100 < r.drop24)) continue;
+      } else {
+        if (!(rsi[i] > r.rsi && (h[i] - m) / sd > r.z && high3)) continue;
+        if (r.rise12 != null && !((h[i] / Math.min(...l.slice(i - 11, i + 1)) - 1) * 100 > r.rise12)) continue;
+      }
+      if (r.vol != null && !(volz > r.vol)) continue;
+      hit = r.kind; break;
+    }
+    if (hit && hit !== prev) out.set(cs[i][0], hit);
+    prev = hit;
+  }
+  return out;
+}
+
+// ================= 차트 =================
+class Chart {
+  constructor(sym) { this.sym = sym; this.candles = []; this.offset = 0; this.status = ""; this.gen = 0; this.cloud = new CloudData(sym); this.dia = new Map(); this.diaKey = ""; this.lastFetch = 0; }
+  async reset() {
+    const g = ++this.gen; this.candles = []; this.offset = 0; this.noMore = false; this.loadingOlder = false; this.status = "불러오는 중…";
+    try {
+      const rows = await fetchKlines(this.sym, cfg.interval, 560);
+      if (g !== this.gen) return;
+      this.candles = rows; this.status = ""; this.lastFetch = Date.now();
+    } catch (e) { if (g === this.gen) this.status = "차트 데이터를 못 불러왔어요"; }
+    redrawAll();
+  }
+  async refresh() {
+    if (!this.candles.length || this.busy || Date.now() - this.lastFetch < 30e3) return;
+    this.busy = true; const g = this.gen;
+    try {
+      const rows = await fetchKlines(this.sym, cfg.interval, 100);
+      if (g === this.gen) {
+        const idx = new Map(this.candles.map((k, i) => [k[0], i]));
+        for (const k of rows) {
+          if (idx.has(k[0])) this.candles[idx.get(k[0])] = k;
+          else if (k[0] > this.candles[this.candles.length - 1][0]) { this.candles.push(k); if (this.offset > 0) this.offset++; }
+        }
+      }
+    } catch (e) {}
+    this.lastFetch = Date.now(); this.busy = false;
+  }
+  async fetchOlder() {
+    if (this.loadingOlder || this.noMore || !this.candles.length) return;
+    this.loadingOlder = true; const g = this.gen;
+    try {
+      const rows = await fetchKlines(this.sym, cfg.interval, OLDER_BATCH, this.candles[0][0] - 1);
+      if (g === this.gen) {
+        const first = this.candles[0][0], data = rows.filter(k => k[0] < first);
+        if (!data.length || this.candles.length + data.length >= MAX_KEEP) this.noMore = true;
+        this.candles = data.concat(this.candles);
+      }
+    } catch (e) {}
+    this.loadingOlder = false; redrawAll();
+  }
+  updateLive(price) {
+    if (!this.candles.length || price == null) return;
+    const ms = INTERVALS[cfg.interval], now = Date.now(), last = this.candles[this.candles.length - 1];
+    if (now >= last[0] + ms) {
+      const start = last[0] + ms * Math.floor((now - last[0]) / ms);
+      this.candles.push([start, price, price, price, price, 0]);
+      if (this.offset > 0) this.offset++;
+    } else { last[2] = Math.max(last[2], price); last[3] = Math.min(last[3], price); last[4] = price; }
+  }
+  maxOffset() { return Math.max(0, this.candles.length - cfg.view); }
+  setOffset(v) {
+    this.offset = Math.max(-Math.floor(cfg.view / 3), Math.min(Math.round(v), this.maxOffset()));
+    if (this.offset >= this.maxOffset() - 5) this.fetchOlder();
+  }
+}
+const charts = Object.fromEntries(SYMS.map(s => [s, new Chart(s)]));
+const cur = () => charts[cfg.sym];
+
+const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
+let W = 0, H = 0, mouse = null, map = null, dirty = true;
+function resize() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  W = Math.max(200, Math.floor(r.width)); H = Math.max(160, Math.floor(r.height));
+  cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); dirty = true;
+}
+window.addEventListener("resize", resize);
+function redrawAll() { dirty = true; }
+
+const FONT = '300 11px "Pretendard", "PretendardL", "Malgun Gothic", sans-serif';
+function text(t, x, y, col, align = "left", base = "middle") { ctx.fillStyle = col; ctx.textAlign = align; ctx.textBaseline = base; ctx.fillText(t, x, y); }
+function line(x1, y1, x2, y2, col, dash) { ctx.strokeStyle = col; ctx.setLineDash(dash || []); ctx.beginPath(); ctx.moveTo(x1 + .5, y1 + .5); ctx.lineTo(x2 + .5, y2 + .5); ctx.stroke(); ctx.setLineDash([]); }
+function rect(x1, y1, x2, y2, col) { ctx.fillStyle = col; ctx.fillRect(x1, y1, x2 - x1, y2 - y1); }
+
+function draw() {
+  const ch = cur(); ctx.font = FONT; ctx.lineWidth = 1;
+  rect(0, 0, W, H, "#000");
+  if (!ch.candles.length) { text(ch.status, W / 2, H / 2, DIM, "center"); map = null; return; }
+  const view = cfg.view, n = ch.candles.length, emptyR = Math.max(0, -ch.offset);
+  const end = Math.min(n, n - ch.offset), cnt = Math.max(0, view - emptyR), start = Math.max(0, end - cnt);
+  const vis = cnt ? ch.candles.slice(start, end) : [];
+  const ms = INTERVALS[cfg.interval];
+  const t0 = ch.candles[end - 1][0] - (view - 1 - emptyR) * ms;
+  const right = 70, top = 24, pw = W - right, bot = H - 20;
+  const rng = vis.length ? vis : ch.candles.slice(-1);
+  let hi = -Infinity, lo = Infinity; for (const k of rng) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
+  const span = (hi - lo) || 1, y = p => bot - (p - lo) / span * (bot - top);
+  const step = (pw - PAD_R) / view, body = Math.max(1, step * 0.6), slot0 = view - emptyR - vis.length;
+  map = { lo, span, top, bot, pw, step, slot0, vis, t0 };
+  for (const fr of [0, 0.5, 1]) { const p = lo + span * fr; line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 5, y(p), DIM); }
+  // 구름대
+  if (cfg.cloud) {
+    const cd = ch.cloud, price = ch.candles[n - 1][4], tLast = ch.candles[n - 1][0];
+    if (cd.k["1m"]) for (const [name, , , , cols] of CLOUD_SPECS) {
+      [1, -1].forEach((side, si) => {
+        ctx.strokeStyle = cols[si]; ctx.beginPath(); let pen = false;
+        for (let i = 0; i < view; i++) {
+          const t = t0 + i * ms; if (t > tLast) break;
+          const r = cd.at(name, t + ms, price); const v = r ? r[0] + side * r[1] : null;
+          const yy = v ? y(v) : null;
+          if (yy == null || yy < top - 2 || yy > bot + 2) { pen = false; continue; }
+          const xx = i * step + step / 2;
+          if (pen) ctx.lineTo(xx, yy); else { ctx.moveTo(xx, yy); pen = true; }
+        }
+        ctx.stroke();
+      });
+    }
+  }
+  // 캔들
+  for (let i = 0; i < vis.length; i++) {
+    const [t, o, h, l, c] = vis[i], cx = (i + slot0) * step + step / 2, col = c >= o ? UP : DN;
+    line(Math.round(cx), y(h), Math.round(cx), y(l), col);
+    const y1 = Math.min(y(o), y(c)), y2 = Math.max(y(o), y(c));
+    rect(cx - body / 2, y1, cx + body / 2, Math.max(y2, y1 + 1), col);
+  }
+  // 다이아
+  if (cfg.dia) {
+    const key = [cfg.interval, n, n > 1 ? ch.candles[n - 2][0] : 0, ch.candles[0][0]].join();
+    if (key !== ch.diaKey) { ch.dia = calcDiamonds(ch.candles, cfg.interval); ch.diaKey = key; }
+    vis.forEach((k, i) => {
+      const kind = ch.dia.get(k[0]); if (!kind) return;
+      const cx = (i + slot0) * step + step / 2, s = DIA_SIZE[kind];
+      let cy = kind !== "mag" ? y(k[3]) + s + 4 : y(k[2]) - s - 4; cy = Math.min(Math.max(cy, top), bot + 6);
+      ctx.fillStyle = DIA_COLOR[kind]; ctx.beginPath(); ctx.moveTo(cx, cy - s); ctx.lineTo(cx + s, cy); ctx.lineTo(cx, cy + s); ctx.lineTo(cx - s, cy); ctx.fill();
+    });
+  }
+  // 현재가 선 · 가격표 · 남은 시간
+  const last = vis.length ? vis[vis.length - 1] : ch.candles[n - 1];
+  if (ch.offset <= 0) {
+    const col = last[4] >= last[1] ? UP : DN, py = y(last[4]);
+    line(0, py, pw, py, col, [2, 2]);
+    rect(pw + 1, py - 8, W, py + 8, col); text(fmt(last[4]), pw + 5, py, "#000");
+    const left = Math.max(0, Math.floor((ch.candles[n - 1][0] + ms) / 1000 - Date.now() / 1000));
+    const hh = Math.floor(left / 3600), mm = Math.floor(left % 3600 / 60), ss = left % 60;
+    const txt = ms >= 3600e3 ? `${pad(hh)}:${pad(mm)}:${pad(ss)}` : `${pad(mm)}:${pad(ss)}`;
+    const cy = py + 24 <= H - 16 ? py + 16 : py - 16;
+    rect(pw + 1, cy - 8, W, cy + 8, "#1c1c1c"); text(txt, pw + 5, cy, col);
+  } else {
+    const py = y(last[4]); rect(pw + 1, py - 8, W, py + 8, "#333"); text(fmt(last[4]), pw + 5, py, FG);
+    text(W < 520 ? "과거 · 두 번 톡: 최신 ▶" : "과거 보는 중 · 더블클릭: 최신 ▶", pw - 4, 6, DIM, "right", "top");
+  }
+  if (start === 0 && ch.loadingOlder) text("◀ 불러오는 중…", 4, 6, DIM, "left", "top");
+  line(0, bot + 4, pw, bot + 4, GRID);
+  text(fmtTime(t0), 2, H - 8, DIM); text(fmtTime(t0 + (view - 1) * ms), pw - 2, H - 8, DIM, "right");
+  // 십자선
+  if (mouse) {
+    let [mx, my] = mouse; mx = Math.min(Math.max(mx, 0), pw); my = Math.min(Math.max(my, top), bot);
+    const k = Math.min(Math.floor(mx / step), view - 1), i = k - slot0, cx = k * step + step / 2;
+    const hover = i >= 0 && i < vis.length ? vis[i] : null;
+    if (hover && cfg.ohlc) {
+      const [, o, h, l, c] = hover; rect(0, 0, pw, 19, "#000");
+      text(`O ${fmt(o)}   H ${fmt(h)}   L ${fmt(l)}   C ${fmt(c)}`, 4, 9, c >= o ? UP : DN);
+    }
+    line(Math.round(cx), 0, Math.round(cx), H, CROSS, [1, 2]); line(0, my, W, my, CROSS, [1, 2]);
+    line(cx - 5, my, cx + 6, my, CROSS_C); line(Math.round(cx), my - 5, Math.round(cx), my + 6, CROSS_C);
+    const price = lo + (bot - my) / (bot - top) * span;
+    rect(pw + 1, my - 8, W, my + 8, "#262626"); text(fmt(price), pw + 5, my, FG);
+    const pct = (price / ch.candles[n - 1][4] - 1) * 100, py2 = my + 24 <= H - 16 ? my + 16 : my - 16;
+    rect(pw + 1, py2 - 8, W, py2 + 8, "#1a1a1a"); text(`${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`, pw + 5, py2, pct > 0 ? UP : pct < 0 ? DN : FG);
+    const label = fmtTime(hover ? hover[0] : t0 + k * ms), tw = ctx.measureText(label).width + 12;
+    const x0 = Math.min(Math.max(cx - tw / 2, 0), pw - tw);
+    rect(x0, H - 16, x0 + tw, H, "#262626"); text(label, x0 + tw / 2, H - 8, FG, "center");
+  }
+}
+
+// ================= 마우스 · 터치 =================
+//  마우스: 움직이면 십자선, 끌면 이동, 휠 확대/축소, 더블클릭 최신
+//  터치:   한 손가락 끌기 = 이동, 두 손가락 벌리기/모으기 = 확대/축소, 톡 = 십자선 켜기/끄기, 두 번 톡 = 최신
+let drag = null, lastDrag = 0, lastTap = 0;
+const pts = new Map();                                   // 화면에 닿아 있는 손가락
+const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+function goLatest() { cur().offset = 0; cfg.view = CANDLES; save(); dirty = true; }
+function zoomTo(nv, anchorX) {
+  const ch = cur(); if (!ch.candles.length) return;
+  const old = cfg.view; nv = Math.max(MIN_VIEW, Math.min(MAX_VIEW, Math.round(nv)));
+  if (nv === old) return;
+  const rightHalf = anchorX >= (W - 70) / 2;              // 오른쪽 절반이면 오른쪽 끝 고정, 왼쪽이면 왼쪽 끝 고정
+  const no = rightHalf ? ch.offset : ch.offset + old - nv;
+  cfg.view = nv; save(); ch.setOffset(no); dirty = true;
+}
+cv.addEventListener("pointerdown", e => {
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  const p = pos(e); pts.set(e.pointerId, p);
+  if (pts.size === 2) {                                   // 두 손가락: 확대/축소 시작
+    const [a, b] = [...pts.values()];
+    drag = { pinch: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, v0: cfg.view, cx: (a[0] + b[0]) / 2 };
+  } else {
+    drag = { x0: p[0], y0: p[1], o0: cur().offset, moved: false, touch: e.pointerType !== "mouse" };
+    if (!drag.touch) cv.classList.add("drag");
+  }
+});
+cv.addEventListener("pointermove", e => {
+  const p = pos(e);
+  if (pts.has(e.pointerId)) pts.set(e.pointerId, p);
+  if (e.pointerType === "mouse") mouse = p;
+  if (drag && drag.pinch && pts.size >= 2) {
+    const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
+    zoomTo(drag.v0 * drag.pinch / d, drag.cx); lastDrag = Date.now();
+  } else if (drag && !drag.pinch && map) {
+    if (Math.abs(p[0] - drag.x0) > 4 || Math.abs(p[1] - drag.y0) > 4) drag.moved = true;
+    if (drag.moved) { cur().setOffset(drag.o0 + Math.round((p[0] - drag.x0) / map.step)); lastDrag = Date.now(); }
+    if (drag.touch && drag.moved) mouse = null;           // 끄는 동안 십자선 숨김
+  }
+  dirty = true;
+});
+function pointerEnd(e) {
+  const p = pos(e), was = drag;
+  pts.delete(e.pointerId);
+  if (was && was.touch && !was.moved && !was.pinch) {    // 톡: 두 번이면 최신으로, 한 번이면 십자선 켜기/끄기
+    const now = Date.now();
+    if (now - lastTap < 320) { goLatest(); mouse = null; lastTap = 0; }
+    else { mouse = mouse ? null : p; lastTap = now; }
+  }
+  if (pts.size === 0) { drag = null; cv.classList.remove("drag"); }
+  else if (was && was.pinch) { const q = [...pts.values()][0]; drag = { x0: q[0], y0: q[1], o0: cur().offset, moved: true, touch: true }; }
+  dirty = true;
+}
+cv.addEventListener("pointerup", pointerEnd);
+cv.addEventListener("pointercancel", pointerEnd);
+cv.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") { mouse = null; dirty = true; } });
+cv.addEventListener("dblclick", () => { if (Date.now() - lastDrag < 600) return; goLatest(); });
+cv.addEventListener("wheel", e => {
+  e.preventDefault(); const old = cfg.view;
+  let nv = e.deltaY > 0 ? Math.round(old * 1.2) : Math.round(old / 1.2);
+  if (nv === old) nv = old + (e.deltaY > 0 ? 1 : -1);
+  zoomTo(nv, pos(e)[0]);
+}, { passive: false });
+
+// ================= 버튼 =================
+const ivBox = document.getElementById("ivs");
+for (const iv in INTERVALS) {
+  const b = document.createElement("span"); b.className = "btn"; b.textContent = IV_LABEL[iv] || iv; b.dataset.iv = iv;
+  b.onclick = () => { cfg.interval = iv; save(); paintButtons(); for (const s of SYMS) charts[s].reset(); };
+  ivBox.appendChild(b);
+}
+function paintButtons() {
+  for (const b of ivBox.children) b.classList.toggle("on", b.dataset.iv === cfg.interval);
+  document.getElementById("b-ohlc").classList.toggle("on", cfg.ohlc);
+  document.getElementById("b-cloud").classList.toggle("on", cfg.cloud);
+  document.getElementById("b-dia").classList.toggle("on", cfg.dia);
+  document.getElementById("title").textContent = cfg.sym.replace("USDT", "") + " PERP";
+  for (const el of document.querySelectorAll(".coin")) el.classList.toggle("on", el.dataset.s === cfg.sym);
+  dirty = true;
+}
+const toggle = k => () => { cfg[k] = !cfg[k]; save(); paintButtons(); };
+document.getElementById("b-ohlc").onclick = toggle("ohlc");
+document.getElementById("b-cloud").onclick = toggle("cloud");
+document.getElementById("b-dia").onclick = toggle("dia");
+const setSym = s => { cfg.sym = s; save(); paintButtons(); };
+document.getElementById("title").onclick = () => setSym(SYMS[(SYMS.indexOf(cfg.sym) + 1) % SYMS.length]);
+for (const el of document.querySelectorAll(".coin")) el.onclick = () => setSym(el.dataset.s);
+
+// ================= 화면 갱신 (초당 10번) =================
+const clock = document.getElementById("clock"), frEl = document.getElementById("fr");
+function frame() {
+  for (const s of SYMS) {
+    const p = latest[s]; if (p == null) continue;
+    const el = document.getElementById("px-" + s), v = +p;
+    if (el.textContent !== fmt(v)) {
+      if (prevPx[s] != null && v !== prevPx[s]) el.className = "px " + (v > prevPx[s] ? "up" : "dn");
+      el.textContent = fmt(v); prevPx[s] = v;
+    }
+    charts[s].updateLive(v);
+  }
+  const d = new Date();
+  clock.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}   ${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
+  const f = funding[cfg.sym];
+  if (f) { const t = `${f[0] >= 0 ? "+" : ""}${(f[0] * 100).toFixed(4)}%`; if (frEl.textContent !== t) { frEl.textContent = t; frEl.style.color = f[0] >= 0 ? UP : DN; } }
+  const ch = cur(); ch.refresh(); if (cfg.cloud) ch.cloud.refresh();
+  draw();
+}
+resize(); paintButtons();
+for (const s of SYMS) charts[s].reset();
+setInterval(frame, 100);
+</script>
+</body>
+</html>
