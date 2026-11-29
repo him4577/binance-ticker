@@ -123,8 +123,8 @@ function connect() {
 connect();
 
 // ================= 구름대 공식 (데스크톱 앱과 같음) =================
-const CLOUD_SPECS = [["white", "1m", ["LEARN", [-4.63545, 1.34668, 2.54272, 1.17343, 0.06301, 1.40607, 0.80355, -10.7489, -3.11988, 0.00132], 1.0379], null, ["#eeeeee", "#a6a6a6"]], ["green", "5m", ["LEARN", [-10.0693, 1.66191, 1.01437, 0.4248, -0.17074, 0.50446, 1.01049, -13.57765, 4.31035, 0.01132], 0.9907], null, ["#00e070", "#00a050"]], ["orange", "15m", ["LEARN", [-7.06762, 0.71107, 1.26376, 0.46004, 0.16126, 0.64882, 0.14616, -6.79307, -1.64819, 0.00097], 0.9617, 0.004], null, ["#f89800", "#b86a00"]], ["teal", "1h", ["LEARN3", [-2.81805, -0.31059, 1.47763, 1.41289, 1.37088, -0.13881, 0.00918, 1.00132, -1.4786, 0.59899, 1.60471, -17.01743, -2.96741, -0.01319], 0.9995], null, ["#00b8d0", "#00879a"]], ["mag", "4h", ["LEARN3", [-6.06084, 2.13391, 1.3513, 1.2037, -0.89301, -0.28271, 0.03069, 0.51779, 1.87613, 1.36159, 1.43663, -15.62854, -2.76786, -0.02564], 1.0242], null, ["#e040f8", "#a030c0"]]];
-const SYM_OVERRIDE = { "ETHUSDT": { "teal": ["LEARN3", [-3.48227, -0.54333, 1.50566, 1.52324, 1.7887, -0.34866, -0.01574, 1.41069, -1.14022, 2.20052, 1.66066, -9.22797, -3.11115, 0.00579], 0.9995] } };
+const CLOUD_SPECS = [["white", "1m", ["LEARN", [-4.63545, 1.34668, 2.54272, 1.17343, 0.06301, 1.40607, 0.80355, -10.7489, -3.11988, 0.00132], 1.0379], null, ["#eeeeee", "#a6a6a6"]], ["green", "5m", ["LEARN", [-10.0693, 1.66191, 1.01437, 0.4248, -0.17074, 0.50446, 1.01049, -13.57765, 4.31035, 0.01132], 0.9907], null, ["#00e070", "#00a050"]], ["orange", "15m", ["BLEND", ["green", "teal"], 0.9617, 0.3], null, ["#f89800", "#b86a00"]], ["teal", "1h", ["LEARN3", [-2.81805, -0.31059, 1.47763, 1.41289, 1.37088, -0.13881, 0.00918, 1.00132, -1.4786, 0.59899, 1.60471, -17.01743, -2.96741, -0.01319], 0.9995], null, ["#00b8d0", "#00879a"]], ["mag", "4h", ["LEARN3", [-6.06084, 2.13391, 1.3513, 1.2037, -0.89301, -0.28271, 0.03069, 0.51779, 1.87613, 1.36159, 1.43663, -15.62854, -2.76786, -0.02564], 1.0242], null, ["#e040f8", "#a030c0"]]];
+const SYM_OVERRIDE = { "ETHUSDT": { "orange": ["BLEND", ["green", "teal"], 0.9617, 0.5], "teal": ["LEARN3", [-3.48227, -0.54333, 1.50566, 1.52324, 1.7887, -0.34866, -0.01574, 1.41069, -1.14022, 2.20052, 1.66066, -9.22797, -3.11115, 0.00579], 0.9995] } };
 const specsFor = sym => CLOUD_SPECS.map(([n, tf, sp, w, cols]) => [n, tf, (SYM_OVERRIDE[sym] || {})[n] || sp, w, cols]);
 const BASE_MS = { "1m": 60e3, "5m": 300e3, "15m": 900e3, "1h": 3600e3, "4h": 14400e3 };
 const BASE_COUNT = { "1m": 3000, "5m": 3000, "15m": 3000, "1h": 3000, "4h": 3000 };
@@ -169,14 +169,36 @@ class CloudData {
   compute(k) {
     const out = { k, ends: {}, mids: {}, halfs: {}, state: {} };
     for (const tf in k) out.ends[tf] = k[tf].map(r => r[0] + BASE_MS[tf]);
+    const blends = [];
     for (const [name, tf, spec] of specsFor(this.sym)) {
       const ks = k[tf]; if (!ks || !ks.length) continue;
-      const [model, p, kw, floor = 0] = spec, f = feats(ks), x = f.x, raw = new Float64Array(x.length);
+      if (spec[0] === "BLEND") { blends.push([name, tf, spec]); continue; }
+      const [model, p, kw, floor = 0] = spec, f = feats(ks), x = f.x, raw = new Float64Array(x.length), al = new Float64Array(x.length);
       let y = x[0]; raw[0] = y;
-      for (let i = 1; i < x.length; i++) { y = y + alpha(model, p, f, i, x[i], y, floor) * (x[i] - y); raw[i] = y; }
+      for (let i = 1; i < x.length; i++) { const a = alpha(model, p, f, i, x[i], y, floor); y = y + a * (x[i] - y); raw[i] = y; al[i] = a; }
+      f.alpha = al;
       const c = p[p.length - 1];
       out.state[name] = [raw, f, model, p, floor];
       out.mids[name] = Array.from(raw, v => v * (1 + c));
+      out.halfs[name] = Array.from(f.a50, a => kw * a / 2);
+    }
+    // 주황 = 초록·청록 '사이 속도': 매 봉 반응 시간 τ = 봉 길이/α, τ주황 = τ초록 + r·(τ청록 − τ초록)
+    const tfOf = Object.fromEntries(CLOUD_SPECS.map(s => [s[0], s[1]]));
+    for (const [name, tf, spec] of blends) {
+      const [, [fast, slow], kw, r] = spec, ks = k[tf], f = feats(ks), x = f.x, ends = out.ends[tf], bar = BASE_MS[tf] / 60e3;
+      if (!out.state[fast] || !out.state[slow]) continue;
+      const src = [fast, slow].map(nm => [out.ends[tfOf[nm]], out.state[nm][1].alpha, BASE_MS[tfOf[nm]] / 60e3]);
+      const last = (e, t) => { let lo = 0, hi = e.length; while (lo < hi) { const m = (lo + hi) >> 1; if (e[m] <= t) lo = m + 1; else hi = m; } return lo - 1; };
+      const al = new Float64Array(x.length).fill(0.01);
+      for (let i = 0; i < x.length; i++) {
+        const tau = src.map(([e, a, m]) => { const j = last(e, ends[i]); return j >= 1 ? m / Math.max(a[j], 1e-6) : null; });
+        if (tau[0] != null && tau[1] != null) al[i] = Math.min(Math.max(bar / (tau[0] + r * (tau[1] - tau[0])), 1e-4), 1);
+      }
+      const raw = new Float64Array(x.length); let y = x[0]; raw[0] = y;
+      for (let i = 1; i < x.length; i++) { y = y + al[i] * (x[i] - y); raw[i] = y; }
+      f.alpha = al;
+      out.state[name] = [raw, f, "BLEND", [0], 0];
+      out.mids[name] = Array.from(raw);
       out.halfs[name] = Array.from(f.a50, a => kw * a / 2);
     }
     Object.assign(this, out); this.ver++;
@@ -214,6 +236,7 @@ class CloudData {
     if (!ks || !mids) return null;
     if (te > Date.now()) {
       const i = ks.length - 1, [raw, f, model, p, floor] = this.state[name];
+      if (model === "BLEND") return [raw[i - 1] + f.alpha[i] * (price - raw[i - 1]), this.halfs[name][i]];
       const y = raw[i - 1] + alpha(model, p, f, i, price, raw[i - 1], floor) * (price - raw[i - 1]);
       return [y * (1 + p[p.length - 1]), this.halfs[name][i]];
     }
