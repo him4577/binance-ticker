@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Binance Ticker</title>
 <!-- 휴대폰 홈 화면에 추가하면 주소창 없이 앱처럼 열림 -->
 <link rel="manifest" href="manifest.webmanifest">
@@ -73,6 +73,10 @@
     .chead { font-size:13px; padding:6px 2px 4px; }
     .ed input { font-size:16px; width:170px; }
     .note .mouse { display:none; } .note .touch { display:inline; }
+  }
+  /* 홈 화면 앱으로 열었을 때: 위 상태바(시계·배터리)와 그 아래 어두운 그라데이션을 피해서 아래로 */
+  @media (display-mode: standalone) {
+    body { padding-top: calc(env(safe-area-inset-top, 20px) + 26px); padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing:border-box; }
   }
 </style>
 </head>
@@ -275,7 +279,8 @@ class CloudData {
     this.busy = false;
   }
   at(name, te, price) {
-    const sp = specsFor(this.sym).find(s => s[0] === name); if (!sp) return null;
+    if (!this.specMap) this.specMap = Object.fromEntries(specsFor(this.sym).map(s => [s[0], s]));   // 매번 새로 만들지 않게
+    const sp = this.specMap[name]; if (!sp) return null;
     const tf = sp[1], ks = this.k[tf], ends = this.ends[tf], mids = this.mids[name];
     if (!ks || !mids) return null;
     if (te > Date.now()) {
@@ -360,7 +365,7 @@ class Chart {
         }
       }
     } catch (e) {}
-    this.lastFetch = Date.now(); this.busy = false;
+    this.lastFetch = Date.now(); this.busy = false; dirty = true;
   }
   async fetchOlder() {
     if (this.loadingOlder || this.noMore || !this.candles.length) return;
@@ -399,7 +404,7 @@ const cv2 = document.getElementById("cv2"), ctx2 = cv2.getContext("2d"), wrapEl 
 let ctx = ctx1;                                           // 그리기 도우미가 쓰는 캔버스 (메인 / 비교)
 let W = 0, H = 0, W2 = 0, H2 = 0, mouse = null, mouseOn = "main", map = null, dirty = true;
 function resize() {
-  const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), r = cv.getBoundingClientRect();   // 아이폰 3배 화면도 2배로 (선명함은 비슷, 그리기 양 절반)
   W = Math.max(200, Math.floor(r.width)); H = Math.max(120, Math.floor(r.height));
   cv.width = W * dpr; cv.height = H * dpr; ctx1.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (cfg.compare) {
@@ -442,11 +447,12 @@ function drawMain() {
   if (cfg.cloud) {
     const cd = ch.cloud, price = ch.candles[n - 1][4], tLast = ch.candles[n - 1][0];
     if (cd.k["1m"]) for (const [name, , , , cols] of CLOUD_SPECS) {
+      const rs = [];                                      // 칸마다 구름 값은 한 번만 계산 (위·아래 선이 같이 씀)
+      for (let i = 0; i < view; i++) { const t = t0 + i * ms; if (t > tLast) break; rs.push(cd.at(name, t + ms, price)); }
       [1, -1].forEach((side, si) => {
         ctx.strokeStyle = cols[si]; ctx.beginPath(); let pen = false;
-        for (let i = 0; i < view; i++) {
-          const t = t0 + i * ms; if (t > tLast) break;
-          const r = cd.at(name, t + ms, price); const v = r ? r[0] + side * r[1] : null;
+        for (let i = 0; i < rs.length; i++) {
+          const r = rs[i]; const v = r ? r[0] + side * r[1] : null;
           const yy = v ? y(v) : null;
           if (yy == null || yy < top - 2 || yy > bot + 2) { pen = false; continue; }
           const xx = i * step + step / 2;
@@ -739,8 +745,10 @@ document.getElementById("ced-apply").onclick = applyEditor;
 document.getElementById("ced-cancel").onclick = closeEditor;
 ced.addEventListener("keydown", e => { if (e.key === "Enter") applyEditor(); else if (e.key === "Escape") closeEditor(); });
 
-// ================= 화면 갱신 (초당 10번) =================
+// ================= 화면 갱신 =================
+//  가격·시계는 초당 10번 확인, 차트는 바뀐 게 있을 때만 화면 주사율에 맞춰 바로 그림 (끌기·확대가 부드럽게)
 const clock = document.getElementById("clock"), frEl = document.getElementById("fr");
+let lastSec = -1, lastPx = {};
 function frame() {
   for (const s of SYMS) {
     const p = latest[s]; if (p == null) continue;
@@ -749,18 +757,26 @@ function frame() {
       if (prevPx[s] != null && v !== prevPx[s]) el.className = "px " + (v > prevPx[s] ? "up" : "dn");
       el.textContent = fmt(v); prevPx[s] = v;
     }
-    charts[s].updateLive(v);
+    if (lastPx[s] !== v) { charts[s].updateLive(v); lastPx[s] = v; if (s === cfg.sym) dirty = true; }
   }
   const d = new Date();
-  clock.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}   ${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
+  if (d.getSeconds() !== lastSec) {                       // 1초마다: 시계 · 남은 시간 · 새 봉
+    lastSec = d.getSeconds(); dirty = true;
+    clock.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}   ${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
+    for (const s of SYMS) if (latest[s] != null) charts[s].updateLive(+latest[s]);
+  }
   const f = funding[cfg.sym];
   if (f) { const t = `${f[0] >= 0 ? "+" : ""}${(f[0] * 100).toFixed(4)}%`; if (frEl.textContent !== t) { frEl.textContent = t; frEl.style.color = f[0] >= 0 ? UP : DN; } }
   const ch = cur(); ch.refresh(); if (cfg.cloud) ch.cloud.refresh();
-  draw();
+}
+function render() {
+  if (dirty) { dirty = false; draw(); }
+  requestAnimationFrame(render);
 }
 paintButtons(); resize();
 for (const s of SYMS) charts[s].reset();
 setInterval(frame, 100);
+requestAnimationFrame(render);
 </script>
 </body>
 </html>
