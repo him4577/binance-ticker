@@ -124,6 +124,8 @@ const cfg = Object.assign({ sym: "BTCUSDT", interval: "1m", view: 60, ohlc: true
                             compare: false, cmpA: "2026-11-15 10:00", cmpB: "2022-05-12 16:00" },   // 비교 기준 (내 기기 시간)
   (() => { try { return JSON.parse(localStorage.getItem("bticker") || "{}"); } catch (e) { return {}; } })());
 if (!INTERVALS[cfg.interval]) cfg.interval = "1m";
+const CMP_DEFAULT = { ver: 2, a: "2026-11-27 23:30", b: "2022-06-07 09:15" };   // 데스크톱 앱 VS 기준과 같게 (2026-11-30)
+if (cfg.cmpVer !== CMP_DEFAULT.ver) { cfg.cmpA = CMP_DEFAULT.a; cfg.cmpB = CMP_DEFAULT.b; cfg.cmpVer = CMP_DEFAULT.ver; }   // 이미 저장된 휴대폰도 한 번 새 기준으로
 const save = () => { try { localStorage.setItem("bticker", JSON.stringify(cfg)); } catch (e) {} };
 
 const fmt = p => p >= 1000 ? p.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
