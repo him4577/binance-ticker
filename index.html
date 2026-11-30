@@ -26,9 +26,28 @@
   .head .title { color:var(--dim); cursor:pointer; }
   .head .title:hover { color:var(--fg); }
   .ivs { display:flex; gap:8px; margin-left:auto; }
-  #wrap { flex:1; position:relative; min-height:260px; padding:0 8px 8px; }
-  canvas { display:block; width:100%; height:100%; cursor:none; touch-action:none; -webkit-user-select:none; user-select:none; }
+  #wrap { flex:1; position:relative; min-height:260px; padding:0 8px 8px; display:flex; flex-direction:column; }
+  canvas { display:block; width:100%; flex:1 1 0; min-height:0; cursor:none; touch-action:none; -webkit-user-select:none; user-select:none; }
   canvas.drag { cursor:grabbing; }
+  /* VS 비교 차트 (아래 칸) */
+  .head .btn.vs.on { color:#F0B90B; }
+  #cmp { display:none; flex:1 1 0; min-height:0; flex-direction:column; position:relative; border-top:1px solid var(--line); margin-top:4px; }
+  #wrap.vs { min-height:420px; }
+  #wrap.vs #cmp { display:flex; }
+  .chead { display:flex; align-items:center; gap:8px; padding:4px 2px 2px; font-size:12px; white-space:nowrap; }
+  .chead .ct { color:#F0B90B; cursor:pointer; overflow:hidden; text-overflow:ellipsis; }
+  .chead .ct:hover { color:#ffd54a; }
+  .chead .x { margin-left:auto; color:var(--dim); cursor:pointer; padding:2px 6px; }
+  .chead .x:hover { color:#ddd; }
+  .ed { display:none; position:absolute; top:24px; left:2px; z-index:5; background:#141414; border:1px solid #333; border-radius:6px; padding:10px 12px; font-size:12px; }
+  .ed.on { display:grid; grid-template-columns:auto auto; gap:6px 8px; align-items:center; }
+  .ed input { font:inherit; font-size:13px; width:150px; background:#222; color:#ddd; border:1px solid #333; border-radius:3px; padding:4px 6px; outline:none; }
+  .ed input:focus { border-color:#F0B90B; } .ed input.bad { border-color:var(--dn); }
+  .ed .hint { grid-column:1 / 3; color:var(--dim); font-size:11px; }
+  .ed .hint.bad { color:var(--dn); }
+  .ed .btns { grid-column:1 / 3; display:flex; justify-content:flex-end; gap:6px; }
+  .ed .b { cursor:pointer; padding:4px 10px; border-radius:3px; background:#262626; color:#ddd; }
+  .ed .b.ok { background:#2ecc71; color:#03140b; }
   .note { color:#444; font-size:11px; padding:0 14px 8px; }
   .note .touch { display:none; }
   /* 휴대폰 */
@@ -42,6 +61,9 @@
     .ivs { width:100%; margin-left:0; justify-content:space-between; gap:0; }
     .ivs .btn { padding:8px 4px; font-size:13px; }
     #wrap { padding:0 4px 4px; min-height:200px; }
+    #wrap.vs { min-height:360px; }
+    .chead { font-size:13px; padding:6px 2px 4px; }
+    .ed input { font-size:16px; width:170px; }
     .note .mouse { display:none; } .note .touch { display:inline; }
   }
 </style>
@@ -57,10 +79,23 @@
   <span class="btn" id="b-ohlc">OHLC</span>
   <span class="btn" id="b-cloud">구름대</span>
   <span class="btn" id="b-dia">다이아</span>
+  <span class="btn vs" id="b-vs">VS</span>
   <span style="color:var(--dim)">FR</span><span id="fr" style="min-width:70px"></span>
   <span class="ivs" id="ivs"></span>
 </div>
-<div id="wrap"><canvas id="cv"></canvas></div>
+<div id="wrap">
+  <canvas id="cv"></canvas>
+  <div id="cmp">
+    <div class="chead"><span class="ct" id="ctitle"></span><span class="x" id="cclose">✕</span></div>
+    <canvas id="cv2"></canvas>
+    <div class="ed" id="ced">
+      <span>Now (A)</span><input id="ced-a" inputmode="numeric" autocomplete="off">
+      <span>Compare (B)</span><input id="ced-b" inputmode="numeric" autocomplete="off">
+      <span class="hint" id="ced-hint">YYYY-MM-DD HH:MM (내 기기 시간)</span>
+      <span class="btns"><span class="b" id="ced-cancel">Cancel</span><span class="b ok" id="ced-apply">Apply</span></span>
+    </div>
+  </div>
+</div>
 <div class="note"><span class="mouse">드래그: 좌우 이동 · 휠: 확대/축소 · 더블클릭: 최신으로 · 제목 클릭: BTC ↔ ETH · 바이낸스 무기한 선물 실시간</span><span class="touch">끌기: 이동 · 두 손가락: 확대/축소 · 톡: 십자선 · 두 번 톡: 최신</span></div>
 <script>
 "use strict";
@@ -73,7 +108,8 @@ const IV_LABEL = { "1d": "1D", "3d": "3D", "1w": "1W" };
 const DAILY = ["1d", "3d", "1w"];
 const UP = "#2ecc71", DN = "#ff5c5c", FG = "#bbbbbb", DIM = "#666666", GRID = "#1a1a1a", CROSS = "#555555", CROSS_C = "#9a9a9a";
 const CANDLES = 60, MIN_VIEW = 15, MAX_VIEW = 500, MAX_KEEP = 3000, OLDER_BATCH = 500, PAD_R = 14;
-const cfg = Object.assign({ sym: "BTCUSDT", interval: "1m", view: 60, ohlc: true, cloud: true, dia: true },
+const cfg = Object.assign({ sym: "BTCUSDT", interval: "1m", view: 60, ohlc: true, cloud: true, dia: true,
+                            compare: false, cmpA: "2026-11-15 10:00", cmpB: "2022-05-12 16:00" },   // 비교 기준 (내 기기 시간)
   (() => { try { return JSON.parse(localStorage.getItem("bticker") || "{}"); } catch (e) { return {}; } })());
 if (!INTERVALS[cfg.interval]) cfg.interval = "1m";
 const save = () => { try { localStorage.setItem("bticker", JSON.stringify(cfg)); } catch (e) {} };
@@ -342,21 +378,31 @@ class Chart {
   }
   maxOffset() { return Math.max(0, this.candles.length - cfg.view); }
   setOffset(v) {
-    this.offset = Math.max(-Math.floor(cfg.view / 3), Math.min(Math.round(v), this.maxOffset()));
+    const minOff = cfg.compare ? -FREE_PAN : -Math.floor(cfg.view / 3);   // 비교 중이면 오른쪽(미래)으로 더 끌 수 있음
+    this.offset = Math.max(minOff, Math.min(Math.round(v), this.maxOffset()));
     if (this.offset >= this.maxOffset() - 5) this.fetchOlder();
   }
 }
 const charts = Object.fromEntries(SYMS.map(s => [s, new Chart(s)]));
 const cur = () => charts[cfg.sym];
 
-const cv = document.getElementById("cv"), ctx = cv.getContext("2d");
-let W = 0, H = 0, mouse = null, map = null, dirty = true;
+const cv = document.getElementById("cv"), ctx1 = cv.getContext("2d");
+const cv2 = document.getElementById("cv2"), ctx2 = cv2.getContext("2d"), wrapEl = document.getElementById("wrap");
+let ctx = ctx1;                                           // 그리기 도우미가 쓰는 캔버스 (메인 / 비교)
+let W = 0, H = 0, W2 = 0, H2 = 0, mouse = null, mouseOn = "main", map = null, dirty = true;
 function resize() {
-  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-  W = Math.max(200, Math.floor(r.width)); H = Math.max(160, Math.floor(r.height));
-  cv.width = W * dpr; cv.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); dirty = true;
+  const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect();
+  W = Math.max(200, Math.floor(r.width)); H = Math.max(120, Math.floor(r.height));
+  cv.width = W * dpr; cv.height = H * dpr; ctx1.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (cfg.compare) {
+    const r2 = cv2.getBoundingClientRect();
+    W2 = Math.max(200, Math.floor(r2.width)); H2 = Math.max(120, Math.floor(r2.height));
+    cv2.width = W2 * dpr; cv2.height = H2 * dpr; ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  dirty = true;
 }
 window.addEventListener("resize", resize);
+if (window.ResizeObserver) new ResizeObserver(resize).observe(wrapEl);
 function redrawAll() { dirty = true; }
 
 const FONT = '300 11px "Pretendard", "PretendardL", "Malgun Gothic", sans-serif';
@@ -365,6 +411,10 @@ function line(x1, y1, x2, y2, col, dash) { ctx.strokeStyle = col; ctx.setLineDas
 function rect(x1, y1, x2, y2, col) { ctx.fillStyle = col; ctx.fillRect(x1, y1, x2 - x1, y2 - y1); }
 
 function draw() {
+  ctx = ctx1; drawMain();
+  if (cfg.compare) { ctx = ctx2; try { drawCompare(); } finally { ctx = ctx1; } }
+}
+function drawMain() {
   const ch = cur(); ctx.font = FONT; ctx.lineWidth = 1;
   rect(0, 0, W, H, "#000");
   if (!ch.candles.length) { text(ch.status, W / 2, H / 2, DIM, "center"); map = null; return; }
@@ -434,8 +484,16 @@ function draw() {
   if (start === 0 && ch.loadingOlder) text("◀ 불러오는 중…", 4, 6, DIM, "left", "top");
   line(0, bot + 4, pw, bot + 4, GRID);
   text(fmtTime(t0), 2, H - 8, DIM); text(fmtTime(t0 + (view - 1) * ms), pw - 2, H - 8, DIM, "right");
-  // 십자선
-  if (mouse) {
+  if (cfg.compare) {                                      // 비교 켜져 있으면 기준 시각 A 에 노란 점선
+    const a = parseLocal(cfg.cmpA), k = Math.floor((a - t0) / ms);
+    if (k >= 0 && k < view) { const cx = Math.round(k * step + step / 2); line(cx, top - 4, cx, bot + 4, CMP_LINE, [3, 3]); }
+  }
+  // 십자선 (비교 차트 위에 마우스가 있으면 같은 칸에 세로선만)
+  if (mouse && mouseOn === "cmp") {
+    const k = Math.min(Math.floor(Math.min(Math.max(mouse[0], 0), pw) / step), view - 1), cx = Math.round(k * step + step / 2);
+    line(cx, 0, cx, H, CROSS, [1, 2]);
+  }
+  if (mouse && mouseOn === "main") {
     let [mx, my] = mouse; mx = Math.min(Math.max(mx, 0), pw); my = Math.min(Math.max(my, top), bot);
     const k = Math.min(Math.floor(mx / step), view - 1), i = k - slot0, cx = k * step + step / 2;
     const hover = i >= 0 && i < vis.length ? vis[i] : null;
@@ -455,12 +513,111 @@ function draw() {
   }
 }
 
+// ================= VS 비교 차트 (데스크톱 앱과 같음) =================
+//  메인 차트의 각 칸 시각 t 에 대해, 아래 비교 차트는 B + (t − A) 시각의 캔들을 같은 칸에 그림
+const CMP_COLOR = "#F0B90B", CMP_LINE = "#5c4a12", NOW_LINE = "#3a3a3a", FREE_PAN = 5000;
+const cmp = { store: new Map(), fetching: false, retryAt: 0 };
+function parseLocal(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(s || "");
+  return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]).getTime() : NaN;
+}
+function normalizeDate(txt) {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T]+(\d{1,2})(?::(\d{1,2}))?)?$/.exec(txt.trim().replace(/[\/.]/g, "-"));
+  if (!m) return null;
+  const d = new Date(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0));
+  if (isNaN(d) || d.getMonth() !== m[2] - 1 || +(m[4] || 0) > 23 || +(m[5] || 0) > 59) return null;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function fmtTimeY(ms) {
+  const d = new Date(ms);
+  return DAILY.includes(cfg.interval) ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+    : `${String(d.getFullYear()).slice(2)}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function cmpStore(key) {
+  let st = cmp.store.get(key);
+  if (!st) { st = { rows: new Map(), keys: [], spans: [] }; cmp.store.set(key, st); }
+  return st;
+}
+function findCandle(st, T, ms) {                         // T 가 들어 있는 캔들 (주봉·3일봉 시작 시각이 달라도 찾게)
+  const ks = st.keys; let lo = 0, hi = ks.length - 1, best = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (ks[mid] <= T) { best = mid; lo = mid + 1; } else hi = mid - 1; }
+  return best >= 0 && T < ks[best] + ms ? st.rows.get(ks[best]) : null;
+}
+async function cmpFetch(key, s, e) {                     // 화면에 필요한데 없는 구간만 받기
+  cmp.fetching = true;
+  const [sym, iv] = key.split("|"), ms = INTERVALS[iv], st = cmpStore(key);
+  let cur = s - ms, got = 0, done = e;
+  try {
+    while (cur <= e && got < 6000) {
+      const rows = await fetchKlines(sym, iv, 1500, e, cur);
+      if (!rows.length) break;
+      for (const k of rows) st.rows.set(k[0], k);
+      got += rows.length; cur = rows[rows.length - 1][0] + ms; done = cur;
+      if (rows.length < 1500) { done = e; break; }
+    }
+    st.spans.push([s, Math.min(e, done)]);
+  } catch (err) { cmp.retryAt = Date.now() + 5000; }
+  st.keys = [...st.rows.keys()].sort((a, b) => a - b);
+  cmp.fetching = false; dirty = true;
+}
+let ctitleTxt = "";
+function drawCompare() {
+  ctx.font = FONT; ctx.lineWidth = 1; rect(0, 0, W2, H2, "#000");
+  const ch = cur(), iv = cfg.interval, ms = INTERVALS[iv], A = parseLocal(cfg.cmpA), B = parseLocal(cfg.cmpB);
+  const t = `${ch.sym.replace("USDT", "")} · ${cfg.cmpB}  ↔  ${cfg.cmpA}  ✎`;
+  if (t !== ctitleTxt) { document.getElementById("ctitle").textContent = ctitleTxt = t; }
+  if (!map) return;
+  const { pw, step, t0 } = map, view = cfg.view, top = 24, bot = H2 - 20, key = ch.sym + "|" + iv, st = cmpStore(key);
+  const times = [], cs = [];
+  for (let i = 0; i < view; i++) { const T = B + (t0 + i * ms - A); times.push(T); cs.push(findCandle(st, T, ms)); }
+  if (!cmp.fetching && Date.now() >= cmp.retryAt) {
+    const now = Date.now(), miss = times.filter((T, i) => !cs[i] && T <= now && !st.spans.some(([s, e]) => s <= T && T <= e));
+    if (miss.length) cmpFetch(key, Math.min(...miss), Math.max(...miss));
+  }
+  const have = cs.filter(Boolean);
+  if (!have.length) { text(cmp.fetching ? "불러오는 중…" : "이 구간 데이터가 없어요", W2 / 2, H2 / 2, DIM, "center"); return; }
+  let hi = -Infinity, lo = Infinity; for (const k of have) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
+  const span = (hi - lo) || 1, y = p => bot - (p - lo) / span * (bot - top), body = Math.max(1, step * 0.6);
+  for (const fr of [0, 0.5, 1]) { const p = lo + span * fr; line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 5, y(p), DIM); }
+  cs.forEach((k, i) => {
+    if (!k) return;
+    const [, o, h, l, c] = k, cx = i * step + step / 2, col = c >= o ? UP : DN;
+    line(Math.round(cx), y(h), Math.round(cx), y(l), col);
+    const y1 = Math.min(y(o), y(c)), y2 = Math.max(y(o), y(c));
+    rect(cx - body / 2, y1, cx + body / 2, Math.max(y2, y1 + 1), col);
+  });
+  // 기준 시각 B (노란 점선) · '지금'에 해당하는 시각 (회색 점선)
+  for (const [T, col] of [[B, CMP_LINE], [B + (Date.now() - A), NOW_LINE]]) {
+    const k = Math.floor((T - times[0]) / ms);
+    if (k >= 0 && k < view) { const cx = Math.round(k * step + step / 2); line(cx, top - 4, cx, bot + 4, col, [3, 3]); }
+  }
+  line(0, bot + 4, pw, bot + 4, GRID);
+  text(fmtTimeY(times[0]), 2, H2 - 8, DIM); text(fmtTimeY(times[view - 1]), pw - 2, H2 - 8, DIM, "right");
+  // 십자선: 위·아래 어느 쪽에 있어도 같은 칸에 세로선 + 그 칸의 과거 캔들 OHLC · 날짜
+  if (!mouse) return;
+  const mx = Math.min(Math.max(mouse[0], 0), pw), k = Math.min(Math.floor(mx / step), view - 1), cx = Math.round(k * step + step / 2);
+  line(cx, 0, cx, H2, CROSS, [1, 2]);
+  if (mouseOn === "cmp") {
+    const my = Math.min(Math.max(mouse[1], top), bot);
+    line(0, my, W2, my, CROSS, [1, 2]); line(cx - 5, my, cx + 6, my, CROSS_C); line(cx, my - 5, cx, my + 6, CROSS_C);
+    const price = lo + (bot - my) / (bot - top) * span;
+    rect(pw + 1, my - 8, W2, my + 8, "#262626"); text(fmt(price), pw + 5, my, FG);
+  }
+  const hover = cs[k];
+  if (hover && cfg.ohlc) {
+    const [, o, h, l, c] = hover; rect(0, 0, pw, 19, "#000");
+    text(`O ${fmt(o)}   H ${fmt(h)}   L ${fmt(l)}   C ${fmt(c)}`, 4, 9, c >= o ? UP : DN);
+  }
+  const label = fmtTimeY(hover ? hover[0] : times[k]), tw = ctx.measureText(label).width + 12, x0 = Math.min(Math.max(cx - tw / 2, 0), pw - tw);
+  rect(x0, H2 - 16, x0 + tw, H2, "#262626"); text(label, x0 + tw / 2, H2 - 8, FG, "center");
+}
+
 // ================= 마우스 · 터치 =================
 //  마우스: 움직이면 십자선, 끌면 이동, 휠 확대/축소, 더블클릭 최신
 //  터치:   한 손가락 끌기 = 이동, 두 손가락 벌리기/모으기 = 확대/축소, 톡 = 십자선 켜기/끄기, 두 번 톡 = 최신
 let drag = null, lastDrag = 0, lastTap = 0;
 const pts = new Map();                                   // 화면에 닿아 있는 손가락
-const pos = e => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+const pos = e => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 function goLatest() { cur().offset = 0; cfg.view = CANDLES; save(); dirty = true; }
 function zoomTo(nv, anchorX) {
   const ch = cur(); if (!ch.candles.length) return;
@@ -470,6 +627,7 @@ function zoomTo(nv, anchorX) {
   const no = rightHalf ? ch.offset : ch.offset + old - nv;
   cfg.view = nv; save(); ch.setOffset(no); dirty = true;
 }
+function bindPointer(cv, which) {                       // 위(메인)·아래(비교) 차트 모두 같은 조작 → 메인 차트가 움직임
 cv.addEventListener("pointerdown", e => {
   try { cv.setPointerCapture(e.pointerId); } catch (err) {}
   const p = pos(e); pts.set(e.pointerId, p);
@@ -484,7 +642,7 @@ cv.addEventListener("pointerdown", e => {
 cv.addEventListener("pointermove", e => {
   const p = pos(e);
   if (pts.has(e.pointerId)) pts.set(e.pointerId, p);
-  if (e.pointerType === "mouse") mouse = p;
+  if (e.pointerType === "mouse") { mouse = p; mouseOn = which; }
   if (drag && drag.pinch && pts.size >= 2) {
     const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
     zoomTo(drag.v0 * drag.pinch / d, drag.cx); lastDrag = Date.now();
@@ -501,7 +659,7 @@ function pointerEnd(e) {
   if (was && was.touch && !was.moved && !was.pinch) {    // 톡: 두 번이면 최신으로, 한 번이면 십자선 켜기/끄기
     const now = Date.now();
     if (now - lastTap < 320) { goLatest(); mouse = null; lastTap = 0; }
-    else { mouse = mouse ? null : p; lastTap = now; }
+    else { if (mouse && mouseOn === which) mouse = null; else { mouse = p; mouseOn = which; } lastTap = now; }
   }
   if (pts.size === 0) { drag = null; cv.classList.remove("drag"); }
   else if (was && was.pinch) { const q = [...pts.values()][0]; drag = { x0: q[0], y0: q[1], o0: cur().offset, moved: true, touch: true }; }
@@ -509,7 +667,7 @@ function pointerEnd(e) {
 }
 cv.addEventListener("pointerup", pointerEnd);
 cv.addEventListener("pointercancel", pointerEnd);
-cv.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") { mouse = null; dirty = true; } });
+cv.addEventListener("pointerleave", e => { if (e.pointerType === "mouse" && mouseOn === which) { mouse = null; dirty = true; } });
 cv.addEventListener("dblclick", () => { if (Date.now() - lastDrag < 600) return; goLatest(); });
 cv.addEventListener("wheel", e => {
   e.preventDefault(); const old = cfg.view;
@@ -517,6 +675,9 @@ cv.addEventListener("wheel", e => {
   if (nv === old) nv = old + (e.deltaY > 0 ? 1 : -1);
   zoomTo(nv, pos(e)[0]);
 }, { passive: false });
+}
+bindPointer(cv, "main");
+bindPointer(cv2, "cmp");
 
 // ================= 버튼 =================
 const ivBox = document.getElementById("ivs");
@@ -530,6 +691,8 @@ function paintButtons() {
   document.getElementById("b-ohlc").classList.toggle("on", cfg.ohlc);
   document.getElementById("b-cloud").classList.toggle("on", cfg.cloud);
   document.getElementById("b-dia").classList.toggle("on", cfg.dia);
+  document.getElementById("b-vs").classList.toggle("on", cfg.compare);
+  wrapEl.classList.toggle("vs", cfg.compare);
   document.getElementById("title").textContent = cfg.sym.replace("USDT", "") + " PERP";
   for (const el of document.querySelectorAll(".coin")) el.classList.toggle("on", el.dataset.s === cfg.sym);
   dirty = true;
@@ -541,6 +704,32 @@ document.getElementById("b-dia").onclick = toggle("dia");
 const setSym = s => { cfg.sym = s; save(); paintButtons(); };
 document.getElementById("title").onclick = () => setSym(SYMS[(SYMS.indexOf(cfg.sym) + 1) % SYMS.length]);
 for (const el of document.querySelectorAll(".coin")) el.onclick = () => setSym(el.dataset.s);
+
+// VS: 위 = 지금 차트, 아래 = 과거 같은 흐름 비교
+const ced = document.getElementById("ced"), cedA = document.getElementById("ced-a"), cedB = document.getElementById("ced-b"), cedHint = document.getElementById("ced-hint");
+function closeEditor() { ced.classList.remove("on"); }
+function setCompare(on) {
+  cfg.compare = on; save();
+  if (!on) { closeEditor(); for (const s of SYMS) charts[s].offset = Math.max(charts[s].offset, -Math.floor(cfg.view / 3)); }   // 끄면 원래 제한으로
+  paintButtons(); resize();
+}
+document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
+document.getElementById("cclose").onclick = () => setCompare(false);
+document.getElementById("ctitle").onclick = () => {        // 제목(날짜) 클릭 = 기준 날짜 바꾸기
+  if (ced.classList.contains("on")) { closeEditor(); return; }
+  cedA.value = cfg.cmpA; cedB.value = cfg.cmpB; cedA.classList.remove("bad"); cedB.classList.remove("bad");
+  cedHint.textContent = "YYYY-MM-DD HH:MM (내 기기 시간)"; cedHint.classList.remove("bad");
+  ced.classList.add("on"); cedA.focus(); cedA.select();
+};
+function applyEditor() {
+  const a = normalizeDate(cedA.value), b = normalizeDate(cedB.value);
+  cedA.classList.toggle("bad", !a); cedB.classList.toggle("bad", !b);
+  if (!a || !b) { cedHint.textContent = "형식이 맞지 않아요 · 예: 2022-05-16 02:00"; cedHint.classList.add("bad"); return; }
+  cfg.cmpA = a; cfg.cmpB = b; save(); closeEditor(); dirty = true;
+}
+document.getElementById("ced-apply").onclick = applyEditor;
+document.getElementById("ced-cancel").onclick = closeEditor;
+ced.addEventListener("keydown", e => { if (e.key === "Enter") applyEditor(); else if (e.key === "Escape") closeEditor(); });
 
 // ================= 화면 갱신 (초당 10번) =================
 const clock = document.getElementById("clock"), frEl = document.getElementById("fr");
@@ -561,7 +750,7 @@ function frame() {
   const ch = cur(); ch.refresh(); if (cfg.cloud) ch.cloud.refresh();
   draw();
 }
-resize(); paintButtons();
+paintButtons(); resize();
 for (const s of SYMS) charts[s].reset();
 setInterval(frame, 100);
 </script>
