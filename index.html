@@ -108,7 +108,7 @@
     </div>
   </div>
 </div>
-<div class="note"><span class="mouse">드래그: 좌우 이동 · 휠: 확대/축소 · 더블클릭: 최신으로 · 제목 클릭: BTC ↔ ETH · 바이낸스 무기한 선물 실시간</span><span class="touch">끌기: 이동 · 두 손가락: 확대/축소 · 톡: 십자선 · 두 번 톡: 최신</span></div>
+<div class="note"><span class="mouse">드래그: 좌우 이동 · 휠: 확대/축소 · 가격 칸 위아래 드래그: 세로 확대/축소 · 더블클릭: 원래대로 · 제목 클릭: BTC ↔ ETH · 바이낸스 무기한 선물 실시간</span><span class="touch">끌기: 이동 · 두 손가락: 확대/축소 · 가격 칸 위아래: 세로 크기 · 톡: 십자선 · 두 번 톡: 원래대로</span></div>
 <script>
 "use strict";
 // ================= 설정 =================
@@ -425,6 +425,13 @@ function text(t, x, y, col, align = "left", base = "middle") { ctx.fillStyle = c
 function line(x1, y1, x2, y2, col, dash) { ctx.strokeStyle = col; ctx.setLineDash(dash || []); ctx.beginPath(); ctx.moveTo(x1 + .5, y1 + .5); ctx.lineTo(x2 + .5, y2 + .5); ctx.stroke(); ctx.setLineDash([]); }
 function rect(x1, y1, x2, y2, col) { ctx.fillStyle = col; ctx.fillRect(x1, y1, x2 - x1, y2 - y1); }
 
+// 세로 배율: 오른쪽 가격 칸을 위아래로 끌면 바뀜 (1 = 자동, 클수록 납작, 작을수록 길쭉) · 더블클릭/두 번 톡이면 1로
+const yz = { main: 1, cmp: 1 };
+function yScaled(lo, hi, which) {
+  const z = yz[which]; if (z === 1) return [lo, hi];
+  const mid = (hi + lo) / 2, half = Math.max((hi - lo) / 2, mid * 1e-5) * z;
+  return [mid - half, mid + half];
+}
 function draw() {
   ctx = ctx1; drawMain();
   if (cfg.compare) { ctx = ctx2; try { drawCompare(); } finally { ctx = ctx1; } }
@@ -441,6 +448,7 @@ function drawMain() {
   const right = 70, top = 24, pw = W - right, bot = H - 20;
   const rng = vis.length ? vis : ch.candles.slice(-1);
   let hi = -Infinity, lo = Infinity; for (const k of rng) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
+  [lo, hi] = yScaled(lo, hi, "main");
   const span = (hi - lo) || 1, y = p => bot - (p - lo) / span * (bot - top);
   const step = (pw - PAD_R) / view, body = Math.max(1, step * 0.6), slot0 = view - emptyR - vis.length;
   map = { lo, span, top, bot, pw, step, slot0, vis, t0 };
@@ -464,7 +472,8 @@ function drawMain() {
       });
     }
   }
-  // 캔들
+  // 캔들 (세로로 늘렸을 때 차트 칸 밖으로 안 나가게 잘라서)
+  ctx.save(); ctx.beginPath(); ctx.rect(0, top - 6, pw, bot - top + 12); ctx.clip();
   for (let i = 0; i < vis.length; i++) {
     const [t, o, h, l, c] = vis[i], cx = (i + slot0) * step + step / 2, col = c >= o ? UP : DN;
     line(Math.round(cx), y(h), Math.round(cx), y(l), col);
@@ -482,10 +491,11 @@ function drawMain() {
       ctx.fillStyle = DIA_COLOR[kind]; ctx.beginPath(); ctx.moveTo(cx, cy - s); ctx.lineTo(cx + s, cy); ctx.lineTo(cx, cy + s); ctx.lineTo(cx - s, cy); ctx.fill();
     });
   }
+  ctx.restore();
   // 현재가 선 · 가격표 · 남은 시간
   const last = vis.length ? vis[vis.length - 1] : ch.candles[n - 1];
   if (ch.offset <= 0) {
-    const col = last[4] >= last[1] ? UP : DN, py = y(last[4]);
+    const col = last[4] >= last[1] ? UP : DN, py = Math.min(Math.max(y(last[4]), top), bot);
     line(0, py, pw, py, col, [2, 2]);
     rect(pw + 1, py - 8, W, py + 8, col); text(fmt(last[4]), pw + 5, py, "#000");
     const left = Math.max(0, Math.floor((ch.candles[n - 1][0] + ms) / 1000 - Date.now() / 1000));
@@ -494,7 +504,7 @@ function drawMain() {
     const cy = py + 24 <= H - 16 ? py + 16 : py - 16;
     rect(pw + 1, cy - 8, W, cy + 8, "#1c1c1c"); text(txt, pw + 5, cy, col);
   } else {
-    const py = y(last[4]); rect(pw + 1, py - 8, W, py + 8, "#333"); text(fmt(last[4]), pw + 5, py, FG);
+    const py = Math.min(Math.max(y(last[4]), top), bot); rect(pw + 1, py - 8, W, py + 8, "#333"); text(fmt(last[4]), pw + 5, py, FG);
     text(W < 520 ? "과거 · 두 번 톡: 최신 ▶" : "과거 보는 중 · 더블클릭: 최신 ▶", pw - 4, 6, DIM, "right", "top");
   }
   if (start === 0 && ch.loadingOlder) text("◀ 불러오는 중…", 4, 6, DIM, "left", "top");
@@ -593,8 +603,10 @@ function drawCompare() {
   const have = cs.filter(Boolean);
   if (!have.length) { text(cmp.fetching ? "불러오는 중…" : "이 구간 데이터가 없어요", W2 / 2, H2 / 2, DIM, "center"); return; }
   let hi = -Infinity, lo = Infinity; for (const k of have) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
+  [lo, hi] = yScaled(lo, hi, "cmp");
   const span = (hi - lo) || 1, y = p => bot - (p - lo) / span * (bot - top), body = Math.max(1, step * 0.6);
   for (const fr of [0, 0.5, 1]) { const p = lo + span * fr; line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 5, y(p), DIM); }
+  ctx.save(); ctx.beginPath(); ctx.rect(0, top - 6, pw, bot - top + 12); ctx.clip();
   cs.forEach((k, i) => {
     if (!k) return;
     const [, o, h, l, c] = k, cx = i * step + step / 2, col = c >= o ? UP : DN;
@@ -602,6 +614,7 @@ function drawCompare() {
     const y1 = Math.min(y(o), y(c)), y2 = Math.max(y(o), y(c));
     rect(cx - body / 2, y1, cx + body / 2, Math.max(y2, y1 + 1), col);
   });
+  ctx.restore();
   // 기준 시각 B (노란 점선) · '지금'에 해당하는 시각 (회색 점선)
   for (const [T, col] of [[B, CMP_LINE], [B + (Date.now() - A), NOW_LINE]]) {
     const k = Math.floor((T - times[0]) / ms);
@@ -634,7 +647,8 @@ function drawCompare() {
 let drag = null, lastDrag = 0, lastTap = 0;
 const pts = new Map();                                   // 화면에 닿아 있는 손가락
 const pos = e => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-function goLatest() { cur().offset = 0; cfg.view = CANDLES; save(); dirty = true; }
+function goLatest() { cur().offset = 0; cfg.view = CANDLES; yz.main = yz.cmp = 1; save(); dirty = true; }
+const onAxis = (p, which) => map && p[0] > (which === "main" ? W : W2) - 70;   // 오른쪽 가격 칸
 function zoomTo(nv, anchorX) {
   const ch = cur(); if (!ch.candles.length) return;
   const old = cfg.view; nv = Math.max(MIN_VIEW, Math.min(MAX_VIEW, Math.round(nv)));
@@ -652,14 +666,19 @@ cv.addEventListener("pointerdown", e => {
     drag = { pinch: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, v0: cfg.view, cx: (a[0] + b[0]) / 2 };
   } else {
     drag = { x0: p[0], y0: p[1], o0: cur().offset, moved: false, touch: e.pointerType !== "mouse" };
-    if (!drag.touch) cv.classList.add("drag");
+    if (onAxis(p, which)) { drag.axis = which; drag.z0 = yz[which]; }   // 가격 칸: 위아래로 끌어 세로 확대/축소
+    else if (!drag.touch) cv.classList.add("drag");
   }
 });
 cv.addEventListener("pointermove", e => {
   const p = pos(e);
   if (pts.has(e.pointerId)) pts.set(e.pointerId, p);
-  if (e.pointerType === "mouse") { mouse = p; mouseOn = which; }
-  if (drag && drag.pinch && pts.size >= 2) {
+  if (e.pointerType === "mouse") { mouse = p; mouseOn = which; cv.style.cursor = (drag && drag.axis) || (!drag && onAxis(p, which)) ? "ns-resize" : ""; }
+  if (drag && drag.axis && !drag.pinch) {                 // 아래로 끌면 납작하게(넓은 가격대), 위로 끌면 길쭉하게
+    if (Math.abs(p[1] - drag.y0) > 4) drag.moved = true;
+    if (drag.moved) { yz[drag.axis] = Math.max(0.05, Math.min(20, drag.z0 * Math.exp((p[1] - drag.y0) / 150))); lastDrag = Date.now(); }
+    if (drag.touch && drag.moved) mouse = null;
+  } else if (drag && drag.pinch && pts.size >= 2) {
     const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
     zoomTo(drag.v0 * drag.pinch / d, drag.cx); lastDrag = Date.now();
   } else if (drag && !drag.pinch && map) {
