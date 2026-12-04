@@ -578,9 +578,9 @@ function liveDiamond(cs, iv, live) {                        // 진행 중 봉에
 
 // ================= 차트 =================
 class Chart {
-  constructor(sym) { this.sym = sym; this.candles = []; this.offset = 0; this.status = ""; this.gen = 0; this.cloud = new CloudData(sym); this.dia = new Map(); this.diaKey = ""; this.lastFetch = 0; }
+  constructor(sym) { this.sym = sym; this.candles = []; this.offset = 0; this.fo = 0; this.status = ""; this.gen = 0; this.cloud = new CloudData(sym); this.dia = new Map(); this.diaKey = ""; this.lastFetch = 0; }
   async reset() {
-    const g = ++this.gen; this.candles = []; this.offset = 0; this.noMore = false; this.loadingOlder = false; this.status = "불러오는 중…";
+    const g = ++this.gen; this.candles = []; this.offset = 0; this.fo = 0; this.noMore = false; this.loadingOlder = false; this.status = "불러오는 중…";
     try {
       const rows = await fetchKlines(this.sym, cfg.interval, 560);
       if (g !== this.gen) return;
@@ -632,9 +632,12 @@ class Chart {
   maxOffset() { return Math.max(0, this.candles.length - cfg.view); }
   setOffset(v) {
     const minOff = cfg.compare ? -FREE_PAN : -Math.floor(cfg.view / 3);   // 비교 중이면 오른쪽(미래)으로 더 끌 수 있음
-    this.offset = Math.max(minOff, Math.min(Math.round(v), this.maxOffset()));
+    // 위치는 캔들 한 칸보다 잘게 움직임 (부드러운 이동): offset = 올림한 칸 수, fo = 거기서 덜 간 만큼(0~1)
+    v = Math.max(minOff, Math.min(v, this.maxOffset()));
+    this.offset = Math.ceil(v - 1e-6); this.fo = this.offset - v; if (this.fo < 1e-3) this.fo = 0;
     if (this.offset >= this.maxOffset() - 5) this.fetchOlder();
   }
+  offF() { return this.offset - (this.fo || 0); }
 }
 const charts = Object.fromEntries(SYMS.map(s => [s, new Chart(s)]));
 const cur = () => charts[cfg.sym];
@@ -715,7 +718,7 @@ function draw() {
   ctx = ctx1; drawChart(cur(), W, H, "main");
   if (cfg.dual) {                                         // 같이 보기: 아래 칸에 다른 코인을 같은 봉·같은 위치로
     const o = other(), m = cur();
-    o.offset = Math.min(m.offset, o.maxOffset()); if (m.offset >= o.maxOffset() - 5) o.fetchOlder();
+    o.offset = Math.min(m.offset, o.maxOffset()); o.fo = o.offset === m.offset ? m.fo : 0; if (m.offset >= o.maxOffset() - 5) o.fetchOlder();
     const t = "dual:" + o.sym;
     if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${o.sym}</b><span class="tag">Perp</span><span class="sw">⇅</span>`; }
     ctx = ctx2; try { drawChart(o, W2, H2, "cmp"); } finally { ctx = ctx1; }
@@ -725,8 +728,9 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   ctx.font = FONT; ctx.lineWidth = 1;
   rect(0, 0, W, H, BGC);
   if (!ch.candles.length) { text(ch.status, W / 2, H / 2, DIM, "center"); if (which === "main") map = null; return; }
-  const view = cfg.view, n = ch.candles.length, emptyR = Math.max(0, -ch.offset);
-  const end = Math.min(n, n - ch.offset), cnt = Math.max(0, view - emptyR), start = Math.max(0, end - cnt);
+  // 칸 사이에 걸친 위치(fo): 한 칸 더 그리고 그림 전체를 왼쪽으로 조금 밀어서 표현
+  const fo = ch.fo || 0, view = cfg.view + (fo ? 1 : 0), off = ch.offset - (fo ? 1 : 0), n = ch.candles.length, emptyR = Math.max(0, -off);
+  const end = Math.min(n, n - off), cnt = Math.max(0, view - emptyR), start = Math.max(0, end - cnt);
   const vis = cnt ? ch.candles.slice(start, end) : [];
   const ms = INTERVALS[cfg.interval];
   const t0 = ch.candles[end - 1][0] - (view - 1 - emptyR) * ms;
@@ -738,9 +742,10 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   [lo, hi] = yPad(lo, hi, bot - top); [lo, hi] = yScaled(lo, hi, which);
   if (ymap[which]) ymap[which].h = bot - top;
   const span = (hi - lo) || 1, y = p => bot - yFrac(p, lo, hi) * (bot - top);
-  const step = (pw - PAD_R) / view, body = Math.max(1, step * 0.6), slot0 = view - emptyR - vis.length;
-  if (which === "main") map = { lo, span, top, bot, pw, step, slot0, vis, t0 };
+  const step = (pw - PAD_R) / cfg.view, body = Math.max(1, step * 0.6), slot0 = view - emptyR - vis.length, dx = -fo * step;
+  if (which === "main") map = { lo, span, top, bot, pw, step, slot0, vis, t0, view, dx };
   for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = yAt(fr, lo, hi); line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
   const vs = vSlots(t0, view, ms, pw);
   for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, vBot + 4, GRID); }
   // 구름대
@@ -767,7 +772,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     }
   }
   // 캔들 (세로로 늘렸을 때 차트 칸 밖으로 안 나가게 잘라서)
-  ctx.save(); ctx.beginPath(); ctx.rect(0, top - 6, pw, bot - top + 12); ctx.clip();
+  ctx.save(); ctx.beginPath(); ctx.rect(-step, top - 6, pw + 2 * step, bot - top + 12); ctx.clip();
   for (let i = 0; i < vis.length; i++) {
     const [t, o, h, l, c] = vis[i], cx = (i + slot0) * step + step / 2, col = c >= o ? UP : DN;
     line(Math.round(cx), y(h), Math.round(cx), y(l), col);
@@ -803,11 +808,12 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
       line(cx, yy, x2, yy, FG); text(fmt(p), toR ? x2 + 3 : x2 - 3, yy, FG, toR ? "left" : "right");
     }
   }
-  // 현재가 선 · 가격표 · 남은 시간
+  ctx.restore();
+  // 현재가 선 (마지막 캔들 색: 오르면 초록, 내리면 빨강) · 가격표 · 남은 시간
   const last = vis.length ? vis[vis.length - 1] : ch.candles[n - 1];
-  if (ch.offset <= 0) {
+  if (ch.offset - fo <= 0) {
     const col = last[4] >= last[1] ? UP : DN, py = Math.min(Math.max(y(last[4]), top), bot);
-    line(0, py, pw, py, "#b7bdc6", [2, 3]);
+    line(0, py, pw, py, col, [2, 3]);
     const left = Math.max(0, Math.floor((ch.candles[n - 1][0] + ms) / 1000 - Date.now() / 1000));
     const hh = Math.floor(left / 3600), mm = Math.floor(left % 3600 / 60), ss = left % 60;
     const txt = ms >= 3600e3 ? `${pad(hh)}:${pad(mm)}:${pad(ss)}` : `${pad(mm)}:${pad(ss)}`;
@@ -817,7 +823,6 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     text(fmt(last[4]), pw + 7, cy - 7, FG); text(txt, pw + 7, cy + 7, FG);
   } else {
     const py = Math.min(Math.max(y(last[4]), top), bot); rect(pw + 1, py - 8, W, py + 8, TAG); text(fmt(last[4]), pw + 5, py, FG);
-    text(W < 520 ? "과거 · 두 번 톡: 최신 ▶" : "과거 보는 중 · 더블클릭: 최신 ▶", pw - 4, 6, DIM, "right", "top");
   }
   if (start === 0 && ch.loadingOlder) text("◀ 불러오는 중…", 4, top + 2, DIM, "left", "top");
   line(0, bot + 4, pw, bot + 4, GRID);
@@ -825,32 +830,34 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     let vmax = 0; for (const k of vis) vmax = Math.max(vmax, k[5]);
     const vTop = bot + 20, vh = vBot - vTop;
     if (vmax > 0) {
-      ctx.globalAlpha = 0.6;
+      ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0); ctx.globalAlpha = 0.6;
       for (let i = 0; i < vis.length; i++) {
         const k = vis[i], cx = (i + slot0) * step + step / 2, bh = Math.max(1, k[5] / vmax * vh);
         rect(cx - body / 2, vBot - bh, cx + body / 2, vBot, k[4] >= k[1] ? UP : DN);
       }
-      ctx.globalAlpha = 1;
+      ctx.globalAlpha = 1; ctx.restore();
     }
-    const hv = mouse && mouseOn === which ? vis[Math.min(Math.floor(Math.min(Math.max(mouse[0], 0), pw) / step), view - 1) - slot0] : null;
+    const hv = mouse && mouseOn === which ? vis[Math.min(Math.floor((Math.min(Math.max(mouse[0], 0), pw) - dx) / step), view - 1) - slot0] : null;
     const vk = hv || (vis.length ? vis[vis.length - 1] : null);
     text("Vol", 4, bot + 12, DIM); if (vk) text(fmtBig(vk[5]), 28, bot + 12, vk[4] >= vk[1] ? UP : DN);
     if (vmax > 0) text(fmtBig(vmax), pw + 6, vTop, DIM);
     line(0, vBot + 4, pw, vBot + 4, GRID);
   }
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
   timeLabels(vs, step, pw, H, i => fmtTime(t0 + i * ms));
   if (cfg.compare && which === "main") {                  // 비교 켜져 있으면 기준 시각 A 에 노란 점선
     const a = parseLocal(cfg.cmpA), k = Math.floor((a - t0) / ms);
     if (k >= 0 && k < view) { const cx = Math.round(k * step + step / 2); line(cx, top - 4, cx, bot + 4, CMP_LINE, [3, 3]); }
   }
+  ctx.restore();
   // 십자선 (비교 차트 위에 마우스가 있으면 같은 칸에 세로선만)
   if (mouse && mouseOn !== which) {
-    const k = Math.min(Math.floor(Math.min(Math.max(mouse[0], 0), pw) / step), view - 1), cx = Math.round(k * step + step / 2);
+    const k = Math.min(Math.floor((Math.min(Math.max(mouse[0], 0), pw) - dx) / step), view - 1), cx = Math.round(k * step + step / 2 + dx);
     line(cx, 0, cx, H, CROSS, [1, 2]);
   }
   if (mouse && mouseOn === which) {
     let [mx, my] = mouse; mx = Math.min(Math.max(mx, 0), pw); my = Math.min(Math.max(my, top), bot);
-    const k = Math.min(Math.floor(mx / step), view - 1), i = k - slot0, cx = k * step + step / 2;
+    const k = Math.min(Math.floor((mx - dx) / step), view - 1), i = k - slot0, cx = k * step + step / 2 + dx;
     const hover = i >= 0 && i < vis.length ? vis[i] : null;
     if (hover && ohlcOn()) {
       const [, o, h, l, c] = hover; rect(0, 0, pw, 19, BGC);
@@ -971,7 +978,7 @@ function drawCompare() {
   const esc = v => { v = String(v).replace(/[<>&]/g, ""); return narrow ? v.replace(/^20(\d\d)-(\d\d)-(\d\d)/, "$1.$2.$3") : v; };   // 좁은 화면: 22.05.26 21:00
   if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${ch.sym}</b><span class="tag">Past</span><span class="v">${esc(cfg.cmpB)}</span><span class="l">Now</span><span class="v">${esc(cfg.cmpA)}</span>`; }
   if (!map) return;
-  const { pw, step, t0 } = map, view = cfg.view, top = 24, bot = H2 - 20, key = ch.sym + "|" + iv, st = cmpStore(key);
+  const { pw, step, t0, dx } = map, view = map.view, top = 24, bot = H2 - 20, key = ch.sym + "|" + iv, st = cmpStore(key);
   const times = [], cs = [];
   for (let i = 0; i < view; i++) { const T = B + (t0 + i * ms - A); times.push(T); cs.push(findCandle(st, T, ms)); }
   const showDia = cfg.dia && !!DIA_RULES[iv];
@@ -986,6 +993,7 @@ function drawCompare() {
   [lo, hi] = yPad(lo, hi, bot - top); [lo, hi] = yScaled(lo, hi, "cmp"); if (ymap.cmp) ymap.cmp.h = bot - top;
   const span = (hi - lo) || 1, y = p => bot - yFrac(p, lo, hi) * (bot - top), body = Math.max(1, step * 0.6);
   for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = yAt(fr, lo, hi); line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
   const vs = vSlots(t0, view, ms, pw);
   for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, bot + 4, GRID); }
   if (cfg.cloud) {                                       // 과거 구간의 구름대
@@ -1005,7 +1013,7 @@ function drawCompare() {
       });
     }
   }
-  ctx.save(); ctx.beginPath(); ctx.rect(0, top - 6, pw, bot - top + 12); ctx.clip();
+  ctx.save(); ctx.beginPath(); ctx.rect(-step, top - 6, pw + 2 * step, bot - top + 12); ctx.clip();
   cs.forEach((k, i) => {
     if (!k) return;
     const [, o, h, l, c] = k, cx = i * step + step / 2, col = c >= o ? UP : DN;
@@ -1026,16 +1034,26 @@ function drawCompare() {
     });
   }
   ctx.restore();
+  if (have.length > 2) {                                 // 화면 안 최고가 · 최저가 (위 차트와 같은 표시)
+    let ih = -1, il = -1; cs.forEach((k, i) => { if (!k) return; if (ih < 0 || k[2] > cs[ih][2]) ih = i; if (il < 0 || k[3] < cs[il][3]) il = i; });
+    for (const [i, p] of [[ih, cs[ih][2]], [il, cs[il][3]]]) {
+      const cx = Math.round(i * step + step / 2), yy = Math.round(y(p));
+      if (yy < top - 6 || yy > bot + 6) continue;
+      const tw = ctx.measureText(fmt(p)).width, toR = cx + 20 + tw < pw, x2 = toR ? cx + 14 : cx - 14;
+      line(cx, yy, x2, yy, FG); text(fmt(p), toR ? x2 + 3 : x2 - 3, yy, FG, toR ? "left" : "right");
+    }
+  }
   // 기준 시각 B (노란 점선) · '지금'에 해당하는 시각 (회색 점선)
   for (const [T, col] of [[B, CMP_LINE], [B + (Date.now() - A), NOW_LINE]]) {
     const k = Math.floor((T - times[0]) / ms);
     if (k >= 0 && k < view) { const cx = Math.round(k * step + step / 2); line(cx, top - 4, cx, bot + 4, col, [3, 3]); }
   }
-  line(0, bot + 4, pw, bot + 4, GRID);
+  line(-step, bot + 4, pw + step, bot + 4, GRID);
   timeLabels(vs, step, pw, H2, i => fmtTimeY(times[i]));
+  ctx.restore();
   // 십자선: 위·아래 어느 쪽에 있어도 같은 칸에 세로선 + 그 칸의 과거 캔들 OHLC · 날짜
   if (!mouse) return;
-  const mx = Math.min(Math.max(mouse[0], 0), pw), k = Math.min(Math.floor(mx / step), view - 1), cx = Math.round(k * step + step / 2);
+  const mx = Math.min(Math.max(mouse[0], 0), pw), k = Math.min(Math.floor((mx - dx) / step), view - 1), cx = Math.round(k * step + step / 2 + dx);
   line(cx, 0, cx, H2, CROSS, [1, 2]);
   if (mouseOn === "cmp") {
     const my = Math.min(Math.max(mouse[1], top), bot);
@@ -1058,26 +1076,56 @@ function drawCompare() {
 let drag = null, lastDrag = 0, lastTap = 0;
 const pts = new Map();                                   // 화면에 닿아 있는 손가락
 const pos = e => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-function goLatest() { cur().offset = 0; cfg.view = CANDLES; yz.main = yz.cmp = 1; yo.main = yo.cmp = 0; save(); dirty = true; }
+// 부드러운 움직임 (조작할 때만. 캔들이 새로 그려질 때는 없음)
+//  · 끌기: 손가락·마우스가 움직인 만큼 그대로 (캔들 한 칸보다 잘게)
+//  · 놓으면: 끌던 속도로 조금 더 가다가 서서히 멈춤 (여운)
+//  · 확대/축소: 휠은 커서가 있는 지점, 두 손가락은 두 손가락 가운데 지점의 캔들이 제자리에 있도록. 휠은 목표 배율까지 부드럽게
+const motion = { vx: 0, vy: 0, which: "main", zoom: null };
+function stopMotion() { motion.vx = motion.vy = 0; motion.zoom = null; }
+function goLatest() { stopMotion(); const ch = cur(); ch.offset = 0; ch.fo = 0; cfg.view = CANDLES; yz.main = yz.cmp = 1; yo.main = yo.cmp = 0; save(); dirty = true; }
 const onAxis = (p, which) => map && p[0] > (which === "main" ? W : W2) - 70;   // 오른쪽 가격 칸
-function zoomTo(nv, anchorX) {
-  const ch = cur(); if (!ch.candles.length) return;
-  const old = cfg.view; nv = Math.max(MIN_VIEW, Math.min(MAX_VIEW, Math.round(nv)));
-  if (nv === old) return;
-  const rightHalf = anchorX >= (W - 70) / 2;              // 오른쪽 절반이면 오른쪽 끝 고정, 왼쪽이면 왼쪽 끝 고정
-  const no = rightHalf ? ch.offset : ch.offset + old - nv;
-  cfg.view = nv; save(); ch.setOffset(no); dirty = true;
+const clampView = v => Math.max(MIN_VIEW, Math.min(MAX_VIEW, v));
+const anchorOf = x => cur().offF() + cfg.view - x / ((map.pw - PAD_R) / cfg.view);     // 화면 x 지점에 있는 캔들 자리 (오른쪽 끝에서 몇 칸째)
+function setView(nv, x, c) {                             // 캔들 자리 c 가 화면 x 지점에 오도록 nv 칸으로
+  const r = Math.round(clampView(nv)); if (!map) return;
+  cfg.view = r; cur().setOffset(c - r + x / ((map.pw - PAD_R) / r)); dirty = true;
+}
+function zoomTo(nv, anchorX) {                          // 휠: 목표 칸 수까지 부드럽게
+  const ch = cur(); if (!ch.candles.length || !map) return;
+  const x = Math.min(Math.max(anchorX, 0), map.pw - PAD_R);
+  motion.vx = 0;
+  motion.zoom = { to: clampView(nv), v: motion.zoom ? motion.zoom.v : cfg.view, x, c: anchorOf(x) };
+  dirty = true;
+}
+function stepMotion(dt) {
+  const ch = cur(), z = motion.zoom;
+  if (z) {
+    z.v += (z.to - z.v) * (1 - Math.exp(-dt / 70));
+    const done = Math.abs(z.to - z.v) < 0.4;
+    setView(done ? z.to : z.v, z.x, z.c);
+    if (done) { motion.zoom = null; save(); }
+  }
+  if (motion.vx || motion.vy) {
+    if (motion.vx && map) { const b = ch.offF(); ch.setOffset(b + motion.vx * dt / map.step); if (ch.offF() === b) motion.vx = 0; }
+    const ym = ymap[motion.which];
+    if (motion.vy && ym && yz[motion.which] !== 1) yo[motion.which] += motion.vy * dt / (ym.h || 1) * ym.span / ym.m0; else motion.vy = 0;
+    const k = Math.exp(-dt / 240); motion.vx *= k; motion.vy *= k;         // 서서히 줄어듦
+    if (Math.abs(motion.vx) < 0.012) motion.vx = 0;
+    if (Math.abs(motion.vy) < 0.012) motion.vy = 0;
+    dirty = true;
+  }
 }
 function bindPointer(cv, which) {                       // 위(메인)·아래(비교) 차트 모두 같은 조작 → 메인 차트가 움직임
 cv.addEventListener("pointerdown", e => {
   try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+  stopMotion();
   const p = pos(e); pts.set(e.pointerId, p);
   if (pts.size === 2) {                                   // 두 손가락: 확대/축소 시작
     const [a, b] = [...pts.values()];
     if (drag && drag.hold) clearTimeout(drag.hold);
-    drag = { pinch: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, v0: cfg.view, cx: (a[0] + b[0]) / 2 };
+    drag = { pinch: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, v0: cfg.view, c0: map ? anchorOf((a[0] + b[0]) / 2) : 0 };   // 두 손가락 가운데 지점의 캔들을 기억
   } else {
-    drag = { x0: p[0], y0: p[1], o0: cur().offset, yo0: yo[which], moved: false, touch: e.pointerType !== "mouse" };
+    drag = { x0: p[0], y0: p[1], o0: cur().offF(), yo0: yo[which], moved: false, touch: e.pointerType !== "mouse", tr: [] };
     if (onAxis(p, which)) { drag.axis = which; drag.z0 = yz[which]; }   // 가격 칸: 위아래로 끌어 세로 확대/축소
     else if (!drag.touch) cv.classList.add("drag");
     else {
@@ -1099,14 +1147,16 @@ cv.addEventListener("pointermove", e => {
     if (drag.touch && drag.moved) mouse = null;
   } else if (drag && drag.pinch && pts.size >= 2) {
     const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
-    zoomTo(drag.v0 * drag.pinch / d, drag.cx); lastDrag = Date.now();
+    if (map) setView(drag.v0 * drag.pinch / d, Math.min(Math.max((a[0] + b[0]) / 2, 0), map.pw - PAD_R), drag.c0);   // 가운데 지점 기준 (두 손가락을 같이 옮기면 차트도 따라옴)
+    lastDrag = Date.now();
   } else if (drag && drag.cross && !drag.pinch) {         // 십자선 옮기기 (손가락이 움직인 만큼)
     if (Math.abs(p[0] - drag.x0) > 4 || Math.abs(p[1] - drag.y0) > 4) drag.moved = true;
     if (drag.moved || drag.held) { mouse = [drag.cross[0] + p[0] - drag.x0, drag.cross[1] + p[1] - drag.y0]; mouseOn = which; lastDrag = Date.now(); }
   } else if (drag && !drag.pinch && map) {
     if (Math.abs(p[0] - drag.x0) > 4 || Math.abs(p[1] - drag.y0) > 4) drag.moved = true;
     if (drag.moved) {
-      cur().setOffset(drag.o0 + Math.round((p[0] - drag.x0) / map.step)); lastDrag = Date.now();
+      cur().setOffset(drag.o0 + (p[0] - drag.x0) / map.step); lastDrag = Date.now();
+      if (drag.tr) { const now = performance.now(); drag.tr.push([now, p[0], p[1]]); while (drag.tr.length > 2 && now - drag.tr[0][0] > 90) drag.tr.shift(); }   // 놓을 때 속도를 재려고 최근 움직임만 기억
       const ym = ymap[which];                               // 세로 배율을 바꾼 상태면 위아래로도 이동
       if (yz[which] !== 1 && ym && drag.yo0 != null) yo[which] = drag.yo0 + (p[1] - drag.y0) / (ym.h || 1) * ym.span / ym.m0;
     }
@@ -1123,8 +1173,19 @@ function pointerEnd(e) {
     if (now - lastTap < 320) { goLatest(); mouse = null; lastTap = 0; }
     else { if (mouse && mouseOn === which) mouse = null; else { mouse = p; mouseOn = which; } lastTap = now; }
   }
-  if (pts.size === 0) { drag = null; cv.classList.remove("drag"); }
-  else if (was && was.pinch) { const q = [...pts.values()][0]; drag = { x0: q[0], y0: q[1], o0: cur().offset, yo0: yo[which], moved: true, touch: true }; }
+  if (pts.size === 0) {
+    if (was && was.pinch) save();
+    if (was && was.tr && was.moved && !was.pinch && !was.axis && !was.cross && was.tr.length > 1) {   // 끌다 놓음 → 그 속도로 여운
+      const a = was.tr[0], b = was.tr[was.tr.length - 1], dt = b[0] - a[0];
+      if (dt > 8 && performance.now() - b[0] < 80) {
+        const vx = (b[1] - a[1]) / dt, vy = (b[2] - a[2]) / dt;        // px/ms
+        if (Math.abs(vx) > 0.08) motion.vx = Math.max(-4, Math.min(4, vx));
+        if (yz[which] !== 1 && Math.abs(vy) > 0.08) { motion.vy = Math.max(-4, Math.min(4, vy)); motion.which = which; }
+      }
+    }
+    drag = null; cv.classList.remove("drag");
+  }
+  else if (was && was.pinch) { const q = [...pts.values()][0]; drag = { x0: q[0], y0: q[1], o0: cur().offF(), yo0: yo[which], moved: true, touch: true, tr: [] }; }
   dirty = true;
 }
 cv.addEventListener("pointerup", pointerEnd);
@@ -1132,9 +1193,14 @@ cv.addEventListener("pointercancel", pointerEnd);
 cv.addEventListener("pointerleave", e => { if (e.pointerType === "mouse" && mouseOn === which) { mouse = null; dirty = true; } });
 cv.addEventListener("dblclick", () => { if (Date.now() - lastDrag < 600) return; goLatest(); });
 cv.addEventListener("wheel", e => {
-  e.preventDefault(); const old = cfg.view;
-  let nv = e.deltaY > 0 ? Math.round(old * 1.2) : Math.round(old / 1.2);
-  if (nv === old) nv = old + (e.deltaY > 0 ? 1 : -1);
+  e.preventDefault();
+  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {          // 옆으로 스크롤(트랙패드) = 이동
+    if (map) { motion.zoom = null; cur().setOffset(cur().offF() - e.deltaX / map.step); dirty = true; }
+    return;
+  }
+  const cur0 = motion.zoom ? motion.zoom.to : cfg.view;
+  let nv = cur0 * Math.exp(Math.max(-150, Math.min(150, e.deltaY)) * 0.0016);   // 휠 한 칸 ≈ 17%
+  if (Math.round(nv) === Math.round(cur0)) nv = cur0 + (e.deltaY > 0 ? 1 : -1);
   zoomTo(nv, pos(e)[0]);
 }, { passive: false });
 }
@@ -1269,7 +1335,10 @@ function frame() {
   const ch = cur(); ch.refresh(); if (cfg.cloud) ch.cloud.refresh();
   if (cfg.dual) { const o = other(); o.refresh(); if (cfg.cloud) o.cloud.refresh(); }
 }
-function render() {
+let lastFrameT = 0;
+function render(t) {
+  const dt = Math.min(50, Math.max(1, (t || 0) - lastFrameT)); lastFrameT = t || 0;
+  stepMotion(dt);
   if (dirty) { dirty = false; draw(); }
   requestAnimationFrame(render);
 }
