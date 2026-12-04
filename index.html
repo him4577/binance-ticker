@@ -451,6 +451,7 @@ const DIA_RULES = {
           { side: "high", conds: [["bbzC50", ">", 3.094], ["wr14", ">", 89.613]], cls: [["mag", "S", []]] }],
 };
 DIA_RULES["3m"] = DIA_RULES["5m"];
+for (const iv of ["1h", "2h", "4h", "8h", "12h", "1d", "3d", "1w"]) DIA_RULES[iv] = DIA_RULES["15m"];   // 큰 봉: wedom 에는 없음 → 15분 규칙을 그대로 적용한 자체 신호
 const DIA_COLOR = { blue: "#0070f8", lime: "#48f800", mag: "#f800d0" }, DIA_SIZE = { S: 3.2, L: 5.5 }, DIA_WARM = 60, DIA_PAST_WARM = 600;
 function diaState(rules) {
   const st = { ema: {}, rsi: {}, atr: {}, pc: null };
