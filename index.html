@@ -735,8 +735,11 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   const ms = INTERVALS[cfg.interval];
   const t0 = ch.candles[end - 1][0] - (view - 1 - emptyR) * ms;
   // 차트 하나만 볼 때(BE·Past 꺼짐)는 아래에 거래량 막대 칸
-  const volH = which === "main" && !cfg.dual && !cfg.compare ? Math.max(44, Math.min(90, Math.round(H * 0.17))) : 0;
-  const right = 70, top = 24, pw = W - right, bot = H - 20 - volH, vBot = H - 20;
+  //  휴대폰에서는 거래량 칸을 줄이고 그 아래에 MACD · KDJ 칸 (각각 거래량 막대 높이의 2/3)
+  const single = which === "main" && !cfg.dual && !cfg.compare, ind = single && IS_PHONE.matches;
+  const volBar = ind ? Math.max(28, Math.min(52, Math.round(H * 0.085))) : 0, indH = Math.round(volBar * 2 / 3), lower = ind ? 2 * (16 + indH) + 8 : 0;
+  const volH = !single ? 0 : ind ? volBar + 20 : Math.max(44, Math.min(90, Math.round(H * 0.17)));
+  const right = 70, top = 24, pw = W - right, bot = H - 20 - lower - volH, vBot = H - 20 - lower;
   const rng = vis.length ? vis : ch.candles.slice(-1);
   let hi = -Infinity, lo = Infinity; for (const k of rng) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
   [lo, hi] = yPad(lo, hi, bot - top); [lo, hi] = yScaled(lo, hi, which);
@@ -747,7 +750,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = yAt(fr, lo, hi); line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
   const vs = vSlots(t0, view, ms, pw);
-  for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, vBot + 4, GRID); }
+  for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, H - 16, GRID); }
   // 구름대
   if (cfg.cloud) {
     const cd = ch.cloud, price = ch.candles[n - 1][4], tLast = ch.candles[n - 1][0];
@@ -843,6 +846,10 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     if (vmax > 0) text(fmtBig(vmax), pw + 6, vTop, DIM);
     line(0, vBot + 4, pw, vBot + 4, GRID);
   }
+  if (ind) {
+    const hk = mouse && mouseOn === which ? Math.min(Math.floor((Math.min(Math.max(mouse[0], 0), pw) - dx) / step), view - 1) - slot0 : -1;
+    drawInd(ch, { n: vis.length, start, slot0, step, body, dx, pw, y0: vBot + 4, indH, hover: hk >= 0 && hk < vis.length ? hk : vis.length - 1 });
+  }
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
   timeLabels(vs, step, pw, H, i => fmtTime(t0 + i * ms));
   if (cfg.compare && which === "main") {                  // 비교 켜져 있으면 기준 시각 A 에 노란 점선
@@ -873,6 +880,55 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     const x0 = Math.min(Math.max(cx - tw / 2, 0), pw - tw);
     rect(x0, H - 16, x0 + tw, H, TAG); text(label, x0 + tw / 2, H - 8, FG, "center");
   }
+}
+
+// ================= MACD · KDJ (휴대폰, 차트 하나만 볼 때 거래량 아래) =================
+//  MACD(12,26,9): DIF = 지수평균12 − 지수평균26, DEA = DIF 의 지수평균9, 막대 = DIF − DEA
+//  KDJ(9,3,3):    RSV = 최근 9봉 고저 안에서 종가 위치(%), K = RSV 를 3으로 평활, D = K 를 3으로 평활, J = 3K − 2D
+const IND_Y = "#f0b90b", IND_P = "#e24aa8", IND_V = "#8a63f0";
+function calcInd(ch) {
+  const cs = ch.candles, n = cs.length, L = cs[n - 1], key = [cfg.interval, n, cs[0][0], L[2], L[3], L[4]].join();
+  if (ch.ind && ch.ind.key === key) return ch.ind;
+  const dif = new Float64Array(n), dea = new Float64Array(n), hist = new Float64Array(n), K = new Float64Array(n), D = new Float64Array(n), J = new Float64Array(n);
+  let e12 = cs[0][4], e26 = e12, d9 = 0, k = 50, d = 50;
+  for (let i = 0; i < n; i++) {
+    const c = cs[i][4];
+    e12 += (c - e12) * 2 / 13; e26 += (c - e26) * 2 / 27; dif[i] = e12 - e26; d9 += (dif[i] - d9) * 2 / 10; dea[i] = d9; hist[i] = dif[i] - d9;
+    let hh = -Infinity, ll = Infinity; for (let j = Math.max(0, i - 8); j <= i; j++) { if (cs[j][2] > hh) hh = cs[j][2]; if (cs[j][3] < ll) ll = cs[j][3]; }
+    const rsv = hh > ll ? (c - ll) / (hh - ll) * 100 : 50;
+    k = (2 * k + rsv) / 3; d = (2 * d + k) / 3; K[i] = k; D[i] = d; J[i] = 3 * k - 2 * d;
+  }
+  return ch.ind = { key, dif, dea, hist, K, D, J };
+}
+function drawInd(ch, g) {
+  if (!g.n) return;
+  const I = calcInd(ch), { n, start, slot0, step, body, dx, pw, indH } = g, W = pw + 70;
+  const xs = i => (i + slot0) * step + step / 2, hv = start + g.hover;
+  const num = v => Math.abs(v) >= 1000 ? v.toFixed(1) : v.toFixed(2);
+  const label = (yy, parts) => { let x = 4; for (const [t, col] of parts) { text(t, x, yy, col); x += ctx.measureText(t).width + 8; } };
+  const lines = (arrs, cols, yf) => {
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
+    arrs.forEach((a, q) => { ctx.strokeStyle = cols[q]; ctx.beginPath(); for (let i = 0; i < n; i++) { const yy = yf(a[start + i]); if (i) ctx.lineTo(xs(i), yy); else ctx.moveTo(xs(i), yy); } ctx.stroke(); });
+    ctx.restore();
+  };
+  // MACD
+  let top = g.y0 + 16, bot = top + indH, m = 1e-9;
+  for (let i = start; i < start + n; i++) m = Math.max(m, Math.abs(I.dif[i]), Math.abs(I.dea[i]), Math.abs(I.hist[i]));
+  const ym = v => (top + bot) / 2 - v / m * (indH / 2);
+  label(g.y0 + 9, [["MACD(12,26,9)", DIM], ["DIF " + num(I.dif[hv]), IND_Y], ["DEA " + num(I.dea[hv]), IND_P], ["MACD " + num(I.hist[hv]), I.hist[hv] >= 0 ? UP : DN]]);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
+  for (let i = 0; i < n; i++) { const v = I.hist[start + i], y1 = ym(Math.max(v, 0)), y2 = ym(Math.min(v, 0)); rect(xs(i) - body / 2, y1, xs(i) + body / 2, Math.max(y2, y1 + 1), v >= 0 ? UP : DN); }
+  ctx.restore();
+  lines([I.dif, I.dea], [IND_Y, IND_P], ym);
+  text(num(m), pw + 6, top + 4, DIM); line(0, bot + 2, pw, bot + 2, GRID);
+  // KDJ
+  const y1 = bot + 2; top = y1 + 16; bot = top + indH;
+  let hi = -Infinity, lo = Infinity;
+  for (let i = start; i < start + n; i++) { hi = Math.max(hi, I.K[i], I.D[i], I.J[i]); lo = Math.min(lo, I.K[i], I.D[i], I.J[i]); }
+  if (!(hi > lo)) hi = lo + 1;
+  label(y1 + 9, [["KDJ(9,3,3)", DIM], ["K " + num(I.K[hv]), IND_Y], ["D " + num(I.D[hv]), IND_P], ["J " + num(I.J[hv]), IND_V]]);
+  lines([I.K, I.D, I.J], [IND_Y, IND_P, IND_V], v => bot - (v - lo) / (hi - lo) * indH);
+  text(num(hi), pw + 6, top + 4, DIM);
 }
 
 // ================= VS 비교 차트 (데스크톱 앱과 같음) =================
