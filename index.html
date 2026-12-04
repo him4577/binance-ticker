@@ -25,7 +25,19 @@
   .tabs { display:flex; align-items:stretch; gap:22px; padding:0 16px; border-bottom:1px solid var(--line); white-space:nowrap; }
   .coin { cursor:pointer; display:flex; gap:7px; align-items:baseline; padding:11px 0 8px; border-bottom:3px solid transparent; margin-bottom:-1px; color:var(--dim); }
   .coin .sym { font-size:15px; font-weight:600; }
-  .coin.on { border-bottom-color:var(--yl); } .coin.on .sym { color:var(--fg); }
+  .coin.on .sym { color:var(--fg); }
+  /* 고른 탭 아래 노란 줄: 탭을 바꾸면 그 자리로 미끄러져 감 */
+  .tabs { position:relative; }
+  #tabbar { position:absolute; left:0; bottom:-1px; width:0; height:3px; background:var(--yl); border-radius:2px 2px 0 0; pointer-events:none; }
+  #tabbar.mv, .ivs .pill.mv { transition:transform .34s cubic-bezier(.22,1,.36,1), width .34s cubic-bezier(.22,1,.36,1); }
+  /* 누르는 느낌: 누르는 동안 살짝 작아졌다가 돌아옴 · 색도 부드럽게 바뀜 */
+  .coin, .ivs .btn, .chip, #title-box { transition:transform .16s cubic-bezier(.3,1.4,.5,1), color .2s, background-color .2s; -webkit-tap-highlight-color:transparent; }
+  .coin:active, .ivs .btn:active, .chip:active, #title-box:active { transform:scale(.92); transition-duration:.06s, .2s, .2s; }
+  .coin .sym { transition:color .25s; }
+  /* 화면 전환: 새 내용이 고른 방향에서 살짝 밀려 들어오며 나타남 */
+  body.sw > .stat, body.sw > .head, body.sw > #wrap, body.sw > #cyc, #cy-wrap.sw2 { animation:viewin .34s cubic-bezier(.22,1,.36,1) backwards; }
+  body.sw > .head, #cy-wrap.sw2 { animation-delay:.03s; } body.sw > #wrap { animation-delay:.06s; }
+  @keyframes viewin { from { opacity:0; transform:translateX(var(--vx, 0px)); } }
   .px { font-size:13px; font-weight:500; font-variant-numeric:tabular-nums; min-width:62px; display:inline-block; }
   .clock { color:var(--dim); font-variant-numeric:tabular-nums; margin-left:auto; align-self:center; font-size:13px; display:flex; align-items:baseline; gap:6px; }
   .clock .d { font-size:10.5px; }
@@ -52,6 +64,9 @@
   .ivs .btn { cursor:pointer; color:var(--dim); padding:5px 8px; border-radius:4px; font-weight:500; user-select:none; flex:0 0 auto; }
   .ivs .btn:hover { color:var(--fg); }
   .ivs .btn.on { color:var(--fg); background:var(--chip); font-weight:700; }
+  .ivs { position:relative; } .ivs .btn { position:relative; z-index:1; }
+  #ivs .btn.on { background:transparent; }               /* 봉 버튼의 바탕은 미끄러지는 조각(.pill)이 대신함 */
+  .ivs .pill { position:absolute; left:0; top:0; width:0; border-radius:4px; background:var(--chip); pointer-events:none; }
   .tools { display:flex; gap:4px; }
   /* 분봉 버튼과 구분: 세로는 낮고 옆으로 긴 모양 */
   .chip { cursor:pointer; user-select:none; padding:2px 12px; border-radius:4px; color:var(--dim); font-size:12px; font-weight:500; }
@@ -156,6 +171,7 @@
   <div class="coin" data-s="BTCUSDT"><span class="sym">BTC</span><span class="px" id="px-BTCUSDT">…</span></div>
   <div class="coin" data-s="ETHUSDT"><span class="sym">ETH</span><span class="px" id="px-ETHUSDT">…</span></div>
   <div class="coin" id="tab-cyc"><span class="sym">Cycle</span><span class="px" id="px-CYCLE"></span></div>
+  <i id="tabbar"></i>
   <span class="clock" id="clock"><span class="t"><b></b>:<b></b>:<b></b></span><span class="d"><b></b>/<b></b></span></span>
 </div>
 <div class="stat">
@@ -627,7 +643,7 @@ function liveDiamond(cs, iv, live) {                        // 진행 중 봉에
 class Chart {
   constructor(sym) { this.sym = sym; this.candles = []; this.offset = 0; this.fo = 0; this.status = ""; this.gen = 0; this.cloud = new CloudData(sym); this.dia = new Map(); this.diaKey = ""; this.lastFetch = 0; }
   async reset() {
-    const g = ++this.gen; this.candles = []; this.offset = 0; this.fo = 0; this.noMore = false; this.loadingOlder = false; this.status = "불러오는 중…";
+    const g = ++this.gen; this.candles = []; this.offset = 0; this.fo = 0; this.noMore = false; this.loadingOlder = false; this.status = "";
     try {
       const rows = await fetchKlines(this.sym, cfg.interval, 560);
       if (g !== this.gen) return;
@@ -706,7 +722,7 @@ function resize() {
   }
   dirty = true;
 }
-window.addEventListener("resize", resize);
+window.addEventListener("resize", () => { resize(); if (typeof moveSliders === "function") moveSliders(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) resize(); });   // 다른 앱에 갔다 돌아오면 캔버스를 다시 맞춤
 if (window.ResizeObserver) new ResizeObserver(resize).observe(wrapEl);
 function redrawAll() { dirty = true; }
@@ -758,6 +774,23 @@ function yScaled(lo, hi, which) {
   ymap[which] = { span: 2 * half, m0 };
   return [mid - half, mid + half];
 }
+//  봉을 바꾸면 새 데이터가 올 때까지 빈 화면 대신 바꾸기 직전 화면을 그대로 두고, 오면 그 위에서 서서히 새 차트로 넘어감
+let fade = null;
+function snapFade() {
+  try {
+    const mk = c => { const o = document.createElement("canvas"); o.width = c.width; o.height = c.height; if (c.width && c.height) o.getContext("2d").drawImage(c, 0, 0); return o; };
+    fade = { a: mk(cv), b: cfg.compare || cfg.dual ? mk(cv2) : null, t0: 0, at: performance.now() };
+  } catch (e) { fade = null; }
+}
+function drawFade() {
+  const now = performance.now(), ready = cur().candles.length > 0 || now - fade.at > 5000;
+  if (ready && !fade.t0) fade.t0 = now;
+  const k = fade.t0 ? Math.min(1, (now - fade.t0) / 260) : 0, al = 1 - k * k * (3 - 2 * k);
+  if (al <= 0) { fade = null; return; }
+  ctx1.save(); ctx1.globalAlpha = al; if (fade.a.width) ctx1.drawImage(fade.a, 0, 0, W, H); ctx1.restore();
+  if (fade.b && fade.b.width && (cfg.compare || cfg.dual)) { ctx2.save(); ctx2.globalAlpha = al; ctx2.drawImage(fade.b, 0, 0, W2, H2); ctx2.restore(); }
+  dirty = true;
+}
 function draw() {
   // 아이폰은 캔버스를 스스로 초기화하는 일이 있음 (몇 분 켜 두거나 다른 앱에 다녀오면) → 배율이 풀려 차트가 1/4 크기로 그려짐
   // 그릴 때마다 크기·배율을 다시 맞춰 둠
@@ -771,6 +804,7 @@ function draw() {
     if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${o.sym}</b><span class="tag">Perp</span><span class="sw">⇅</span>`; }
     ctx = ctx2; try { drawChart(o, W2, H2, "cmp"); } finally { ctx = ctx1; }
   } else if (cfg.compare) { ctx = ctx2; try { drawCompare(); } finally { ctx = ctx1; } }
+  if (fade) drawFade();
 }
 function drawChart(ch, W, H, which) {                   // which: main = 위 차트, cmp = 아래 칸 (같이 보기)
   ctx.font = FONT; ctx.lineWidth = 1;
@@ -805,7 +839,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     // 최신 구름대가 못 덮는 오래된 구간(과거로 많이 갔을 때)은 그 날짜 기준으로 따로 계산한 구름대로 이어 그림
     const thr = {}, old = pastCloud(ch.sym, "|main"); let oldEnd = -Infinity;
     for (const tf in BASE_MS) { const E = cd.ends[tf]; thr[tf] = !cd.hist ? -Infinity : E && E.length ? E[Math.min(PAST_WARM[tf], Math.floor(E.length * 0.9))] : Infinity; if (thr[tf] < Infinity) oldEnd = Math.max(oldEnd, thr[tf]); }   // 최신 구름대는 평균이 충분히 자리 잡은 뒤쪽만 씀
-    if (cd.hist && t0 < oldEnd) { pastNeed(old, t0, Math.min(t0 + view * ms, oldEnd), ms); if (pastBusy(old)) text(Date.now() < restUntil ? "요청이 많아 잠시 쉬는 중…" : "구름대 불러오는 중…", 4, bot - 8, DIM); }
+    if (cd.hist && t0 < oldEnd) { pastNeed(old, t0, Math.min(t0 + view * ms, oldEnd), ms); if (pastBusy(old) && Date.now() < restUntil) text("요청이 많아 잠시 쉬는 중…", 4, bot - 8, DIM); }
     if (cd.k["1m"]) for (const [name, tf, , , cols] of CLOUD_SPECS) {
       const rs = [];                                      // 칸마다 구름 값은 한 번만 계산 (위·아래 선이 같이 씀)
       for (let i = 0; i < view; i++) { const t = t0 + i * ms; if (t > tLast) break; rs.push(t + ms >= thr[tf] ? cd.at(name, t + ms, price) : cd.hist ? pastAt(old, name, t + ms) : null); }
@@ -876,7 +910,6 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   } else {
     const py = Math.min(Math.max(y(last[4]), top), bot); rect(pw + 1, py - 8, W, py + 8, TAG); text(fmt(last[4]), pw + 5, py, FG);
   }
-  if (start === 0 && ch.loadingOlder) text("◀ 불러오는 중…", 4, top + 2, DIM, "left", "top");
   line(0, bot + 4, pw, bot + 4, GRID);
   if (volH) {                                             // 거래량 막대 (오르면 초록, 내리면 빨강)
     let vmax = 0; for (const k of vis) vmax = Math.max(vmax, k[5]);
@@ -1094,7 +1127,7 @@ function drawCompare() {
     if (miss.length) cmpFetch(key, Math.min(...miss), Math.max(...miss));
   }
   const have = cs.filter(Boolean);
-  if (!have.length) { text(Date.now() < restUntil ? "요청이 많아 잠시 쉬는 중…" : cmp.fetching ? "불러오는 중…" : "이 구간 데이터가 없어요", W2 / 2, H2 / 2, DIM, "center"); return; }
+  if (!have.length) { text(Date.now() < restUntil ? "요청이 많아 잠시 쉬는 중…" : cmp.fetching ? "" : "이 구간 데이터가 없어요", W2 / 2, H2 / 2, DIM, "center"); return; }
   let hi = -Infinity, lo = Infinity; for (const k of have) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
   [lo, hi] = yPad(lo, hi, bot - top); [lo, hi] = yScaled(lo, hi, "cmp"); if (ymap.cmp) ymap.cmp.h = bot - top;
   const span = (hi - lo) || 1, y = p => bot - yFrac(p, lo, hi) * (bot - top), body = Math.max(1, step * 0.6);
@@ -1104,7 +1137,7 @@ function drawCompare() {
   for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, bot + 4, GRID); }
   if (cfg.cloud) {                                       // 과거 구간의 구름대
     const p = pastCloud(ch.sym); pastNeed(p, times[0], times[view - 1] + ms, ms);
-    if (pastBusy(p)) text(Date.now() < restUntil ? "요청이 많아 잠시 쉬는 중…" : "구름대 불러오는 중…", 4, bot - 8, DIM);
+    if (pastBusy(p) && Date.now() < restUntil) text("요청이 많아 잠시 쉬는 중…", 4, bot - 8, DIM);
     for (const [name, , , , cols] of CLOUD_SPECS) {
       const rs = times.map((T, i) => cs[i] ? pastAt(p, name, cs[i][0] + ms) : null);
       [1, -1].forEach((side, si) => {
@@ -1318,9 +1351,25 @@ bindPointer(cv2, "cmp");
 const ivBox = document.getElementById("ivs");
 for (const iv in INTERVALS) {
   const b = document.createElement("span"); b.className = "btn"; b.textContent = IV_LABEL[iv] || iv; b.dataset.iv = iv;
-  b.onclick = () => { cfg.interval = iv; save(); paintButtons(); for (const s of SYMS) charts[s].reset(); };
+  b.onclick = () => { if (cfg.interval === iv) return; snapFade(); cfg.interval = iv; save(); paintButtons(); for (const s of SYMS) charts[s].reset(); };
   ivBox.appendChild(b);
 }
+// 고른 탭·봉을 따라 미끄러지는 표시 (위 탭의 노란 줄, 봉 버튼의 바탕)
+const ivPill = document.createElement("i"); ivPill.className = "pill"; ivBox.appendChild(ivPill);
+const tabBar = document.getElementById("tabbar");
+let slidersOn = false;
+function moveSliders() {
+  const t = document.querySelector(".tabs .coin.on"), b = ivBox.querySelector(".btn.on");
+  if (t) { tabBar.style.width = t.offsetWidth + "px"; tabBar.style.transform = `translateX(${t.offsetLeft}px)`; }
+  if (b) { ivPill.style.width = b.offsetWidth + "px"; ivPill.style.height = b.offsetHeight + "px"; ivPill.style.transform = `translate(${b.offsetLeft}px, ${b.offsetTop}px)`; }
+  if (!slidersOn && t) { slidersOn = true; requestAnimationFrame(() => requestAnimationFrame(() => { tabBar.classList.add("mv"); ivPill.classList.add("mv"); })); }   // 처음 자리 잡을 때는 움직임 없이
+}
+// 탭을 바꾸면 내용이 그 방향에서 살짝 밀려 들어오며 나타남
+function viewAnim(dir, el = document.body, cls = "sw") {
+  el.style.setProperty("--vx", dir * 22 + "px"); el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
+  clearTimeout(el._sw); el._sw = setTimeout(() => el.classList.remove(cls), 360);
+}
+const tabIndex = () => cfg.cyc ? SYMS.length : SYMS.indexOf(cfg.sym);
 function paintButtons() {
   for (const b of ivBox.children) b.classList.toggle("on", b.dataset.iv === cfg.interval);
   document.getElementById("b-ohlc").classList.toggle("on", cfg.ohlc);
@@ -1335,17 +1384,17 @@ function paintButtons() {
   for (const el of document.querySelectorAll(".coin[data-s]")) el.classList.toggle("on", !cfg.cyc && el.dataset.s === cfg.sym);
   document.getElementById("tab-cyc").classList.toggle("on", !!cfg.cyc);
   document.body.classList.toggle("cyc", !!cfg.cyc);
-  dirty = true;
+  dirty = true; moveSliders();
 }
 const toggle = k => () => { cfg[k] = !cfg[k]; save(); paintButtons(); };
 document.getElementById("b-ohlc").onclick = toggle("ohlc");
 document.getElementById("b-log").onclick = () => { cfg.log = !cfg.log; save(); paintButtons(); dirty = true; };
 document.getElementById("b-cloud").onclick = toggle("cloud");
 document.getElementById("b-dia").onclick = toggle("dia");
-const setSym = s => { const was = cfg.cyc; cfg.cyc = false; cfg.sym = s; save(); paintButtons(); if (was) resize(); };
+const setSym = s => { const was = cfg.cyc, i0 = tabIndex(); cfg.cyc = false; cfg.sym = s; save(); paintButtons(); if (was) resize(); if (tabIndex() !== i0) viewAnim(Math.sign(tabIndex() - i0)); };
 document.getElementById("title-box").onclick = () => setSym(SYMS[(SYMS.indexOf(cfg.sym) + 1) % SYMS.length]);
 for (const el of document.querySelectorAll(".coin[data-s]")) el.onclick = () => setSym(el.dataset.s);
-document.getElementById("tab-cyc").onclick = () => { cfg.cyc = true; save(); paintButtons(); cyShow(); };
+document.getElementById("tab-cyc").onclick = () => { if (cfg.cyc) return; cfg.cyc = true; save(); paintButtons(); cyShow(); viewAnim(1); };
 
 // VS: 위 = 지금 차트, 아래 = 과거 같은 흐름 비교
 const TOUCH = matchMedia("(pointer: coarse)").matches;
@@ -1435,7 +1484,7 @@ function frame() {
   }
   const d = new Date();
   if (d.getSeconds() !== lastSec) {                       // 1초마다: 시계 · 남은 시간 · 새 봉
-    lastSec = d.getSeconds(); dirty = true;
+    lastSec = d.getSeconds(); dirty = true; moveSliders();
     const cv_ = [d.getHours(), d.getMinutes(), d.getSeconds(), d.getMonth() + 1, d.getDate()];   // 시 · 분 · 초 · 월 · 일: 바뀐 칸만 다시 쓰고 반짝임
     clockParts.forEach((el, k) => { const v = pad(cv_[k]); if (el.textContent !== v) { const first = !el.textContent; el.textContent = v; if (!first) { el.classList.remove("fl"); void el.offsetWidth; el.classList.add("fl"); } } });
     for (const s of SYMS) if (latest[s] != null) charts[s].updateLive(+latest[s]);
@@ -1503,7 +1552,7 @@ function cyLegend() {
   const sb = document.getElementById("cy-syms"); sb.textContent = "";
   for (const s in CY_SRC) {
     const b = document.createElement("span"); b.className = "btn" + (s === cySym() ? " on" : ""); b.textContent = s.replace("USDT", "");
-    b.onclick = () => { cfg.cySym = s; save(); cy.mouse = null; cyReset(); cyShow(); };
+    b.onclick = () => { if (s === cySym()) return; const dir = Object.keys(CY_SRC).indexOf(s) > Object.keys(CY_SRC).indexOf(cySym()) ? 1 : -1; cfg.cySym = s; save(); cy.mouse = null; cyReset(); cyShow(); viewAnim(dir, document.getElementById("cy-wrap"), "sw2"); };
     sb.appendChild(b);
   }
   cyCalc();
