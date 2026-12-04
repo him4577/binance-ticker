@@ -1545,7 +1545,7 @@ function cyDraw() {
   if (cv3.width !== (w * dpr | 0) || cv3.height !== (h * dpr | 0)) { cv3.width = w * dpr; cv3.height = h * dpr; }
   ctx = ctx3; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1; ctx.setLineDash([]); ctx.lineWidth = 1; ctx.font = FONT;
   ctx.clearRect(0, 0, w, h);
-  const axW = 50, pw = w - axW, top = 26, bot = h - 24, X0 = cyV.x0, X1 = cyV.x1;
+  const axW = 50, pw = w - axW, top = 14, bot = h - 24, X0 = cyV.x0, X1 = cyV.x1;
   ctx.save(); ctx.translate(axW, 0);                       // 배수 숫자 칸은 왼쪽 (x < 0), 그림은 0 ~ pw
   const vis = eras.filter(e => !cyOff(e.k));
   for (const e of vis) { e.a = Math.max(e.i0, Math.floor(X0 - e.off) - 1); e.b = Math.min(e.i1, Math.ceil(X1 - e.off) + 2); }
@@ -1622,11 +1622,6 @@ function cyDraw() {
         text(q[1], cx + 20, yy, DIM); text(q[2], cx + 20 + c1 + 12 + c2, yy, FG, "right"); text(q[3], cx + bw - 8, yy, q[0], "right");
       });
     }
-  } else {                                                  // 평소: 지금과 같은 날의 구간별 배수
-    let tx = 4;
-    const put = (t, col) => { text(t, tx, 10, col); tx += ctx.measureText(t).width + 9; };
-    put("D" + cyDay(relNow), DIM);
-    for (const e of vis) { const i = relNow - e.off; if (i >= e.i0 && i < e.i1) put(cyFmt(px[i] / e.lo), CY_COL[e.k]); }
   }
   ctx.restore();
   ctx = ctx1;
