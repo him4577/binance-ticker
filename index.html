@@ -725,9 +725,13 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   // 구름대
   if (cfg.cloud) {
     const cd = ch.cloud, price = ch.candles[n - 1][4], tLast = ch.candles[n - 1][0];
-    if (cd.k["1m"]) for (const [name, , , , cols] of CLOUD_SPECS) {
+    // 최신 구름대가 못 덮는 오래된 구간(과거로 많이 갔을 때)은 그 날짜 기준으로 따로 계산한 구름대로 이어 그림
+    const thr = {}, old = pastCloud(ch.sym, "|main"); let oldEnd = -Infinity;
+    for (const tf in BASE_MS) { const E = cd.ends[tf]; thr[tf] = !cd.hist ? -Infinity : E && E.length ? E[Math.min(PAST_WARM[tf], Math.floor(E.length * 0.9))] : Infinity; if (thr[tf] < Infinity) oldEnd = Math.max(oldEnd, thr[tf]); }   // 최신 구름대는 평균이 충분히 자리 잡은 뒤쪽만 씀
+    if (cd.hist && t0 < oldEnd) { pastNeed(old, t0, Math.min(t0 + view * ms, oldEnd), ms); if (pastBusy(old)) text(Date.now() < restUntil ? "요청이 많아 잠시 쉬는 중…" : "구름대 불러오는 중…", 4, bot - 8, DIM); }
+    if (cd.k["1m"]) for (const [name, tf, , , cols] of CLOUD_SPECS) {
       const rs = [];                                      // 칸마다 구름 값은 한 번만 계산 (위·아래 선이 같이 씀)
-      for (let i = 0; i < view; i++) { const t = t0 + i * ms; if (t > tLast) break; rs.push(cd.at(name, t + ms, price)); }
+      for (let i = 0; i < view; i++) { const t = t0 + i * ms; if (t > tLast) break; rs.push(t + ms >= thr[tf] ? cd.at(name, t + ms, price) : cd.hist ? pastAt(old, name, t + ms) : null); }
       [1, -1].forEach((side, si) => {
         ctx.strokeStyle = cols[si]; ctx.beginPath(); let pen = false;
         for (let i = 0; i < rs.length; i++) {
@@ -890,12 +894,12 @@ const PAST_EXTRA = { "1m": 6000, "5m": 13000, "15m": 21000, "1h": 8760, "4h": 12
 //   · 화면 양옆으로 한 화면씩 더 준비해 두고, 가장자리에 닿기 전에 미리 다음 구간을 준비 (끌어도 끊기지 않게)
 //   · 큰 봉 차트에서 30칸도 못 채우는 짧은 봉 구름대는 건너뜀 (날봉에서 1분 구름대 등: 거의 안 보이는데 요청만 많음)
 const pastClouds = new Map();
-function pastCloud(sym) {
-  let p = pastClouds.get(sym);
+function pastCloud(sym, tag = "") {                     // tag: 쓰는 곳마다 따로 (Past 차트 / 지금 차트의 오래된 구간)
+  let p = pastClouds.get(sym + tag);
   if (!p) {
     p = { sym, tf: {} };
     for (const tf in BASE_MS) p.tf[tf] = { cd: new CloudData(sym), tgt: null, from: 0, to: 0, at: 0, busy: false, retryAt: 0, skip: false };
-    pastClouds.set(sym, p);
+    pastClouds.set(sym + tag, p);
   }
   return p;
 }
