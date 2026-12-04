@@ -29,15 +29,18 @@
   .px { font-size:13px; font-weight:500; font-variant-numeric:tabular-nums; min-width:62px; display:inline-block; }
   .clock { color:var(--dim); font-variant-numeric:tabular-nums; margin-left:auto; align-self:center; font-size:12px; }
   /* 큰 현재가 + 24시간 통계 */
-  .stat { display:flex; gap:16px; padding:10px 16px; border-bottom:1px solid var(--line); align-items:flex-start; }
+  .stat { display:flex; gap:16px; padding:10px 16px; border-bottom:1px solid var(--line); align-items:flex-end; }
   .stat .l { flex:1 1 auto; min-width:0; }
   .stat .name { font-size:16px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
-  .stat .tag { font-size:11px; font-weight:500; background:var(--chip); border-radius:3px; padding:1px 5px; }
-  .stat .sw { color:var(--dim); font-size:11px; font-weight:400; }
+  .tag { font-size:11px; font-weight:500; background:var(--chip); color:var(--fg); border-radius:3px; padding:1px 5px; }
+  .sw { color:var(--dim); font-size:11px; font-weight:400; }
   .big { font-size:30px; font-weight:700; line-height:1.15; font-variant-numeric:tabular-nums; margin-top:2px; letter-spacing:-.3px; }
   .sub { font-size:12.5px; display:flex; gap:6px; margin-top:3px; font-variant-numeric:tabular-nums; font-weight:500; flex-wrap:wrap; }
-  .stat .r { display:grid; grid-template-columns:auto auto; gap:6px 14px; font-size:12px; font-variant-numeric:tabular-nums; padding-top:4px; white-space:nowrap; }
-  .stat .r span:nth-child(even) { text-align:right; font-weight:500; }
+  /* 오른쪽: 펀딩비(크게) + 24시간 통계 4줄(작게, 한 묶음) — 아랫줄은 왼쪽 Spot 줄과 맞춤 */
+  .stat .r { display:flex; flex-direction:column; gap:7px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .fund { display:flex; justify-content:space-between; gap:10px; font-size:12.5px; font-weight:500; }
+  .s24 { display:grid; grid-template-columns:auto auto; gap:2px 12px; font-size:10.5px; line-height:1.2; }
+  .s24 span:nth-child(even) { text-align:right; font-weight:500; }
   /* 봉 고르기 + 표시 켜고 끄기 */
   .head { display:flex; align-items:center; gap:6px 14px; padding:6px 12px; flex-wrap:wrap; font-size:13px; white-space:nowrap; }
   .ivs { display:flex; gap:2px; overflow-x:auto; scrollbar-width:none; flex:1 1 auto; min-width:0; }
@@ -45,10 +48,10 @@
   .ivs .btn { cursor:pointer; color:var(--dim); padding:5px 8px; border-radius:4px; font-weight:500; user-select:none; flex:0 0 auto; }
   .ivs .btn:hover { color:var(--fg); }
   .ivs .btn.on { color:var(--fg); background:var(--chip); font-weight:700; }
-  .tools { display:flex; gap:6px; }
-  .chip { cursor:pointer; user-select:none; padding:4px 10px; border-radius:13px; border:1px solid var(--line); color:var(--dim); font-size:12px; font-weight:500; }
-  .chip.on { color:var(--fg); background:var(--chip); border-color:var(--chip); }
-  .chip.vs.on { color:var(--yl); }
+  .tools { display:flex; gap:2px; }
+  .chip { cursor:pointer; user-select:none; padding:5px 8px; border-radius:4px; color:var(--dim); font-size:12px; font-weight:500; }
+  .chip:hover { color:var(--fg); }
+  .chip.on { color:var(--fg); background:var(--chip); font-weight:700; }
   #wrap { flex:1; position:relative; min-height:260px; padding:0 8px 8px; display:flex; flex-direction:column; }
   canvas { display:block; width:100%; flex:1 1 0; min-height:0; cursor:none; touch-action:none; -webkit-user-select:none; user-select:none; }
   canvas.drag { cursor:grabbing; }
@@ -56,9 +59,9 @@
   #cmp { display:none; flex:1 1 0; min-height:0; flex-direction:column; position:relative; border-top:1px solid var(--line); margin-top:4px; }
   #wrap.vs { min-height:420px; }
   #wrap.vs #cmp { display:flex; }
-  .chead { display:flex; align-items:center; gap:8px; padding:6px 4px 2px; font-size:13px; font-weight:600; white-space:nowrap; }
-  .chead .ct { color:var(--yl); cursor:pointer; overflow:hidden; text-overflow:ellipsis; }
-  .chead .ct:hover { color:#ffd54a; }
+  .chead { display:flex; align-items:center; gap:8px; padding:6px 8px 2px; font-size:13px; font-weight:500; white-space:nowrap; color:var(--dim); }
+  .chead .ct { cursor:pointer; overflow:hidden; text-overflow:ellipsis; display:inline-flex; align-items:center; gap:6px; font-variant-numeric:tabular-nums; }
+  .chead .ct b { color:var(--fg); font-weight:700; font-size:14px; }
   .chead .x { margin-left:auto; color:var(--dim); cursor:pointer; padding:2px 6px; font-weight:400; }
   .chead .x:hover { color:var(--fg); }
   .ed { display:none; position:absolute; top:28px; left:2px; z-index:5; background:#1e2329; border:1px solid #474d57; border-radius:8px; padding:10px 12px; font-size:12px; }
@@ -70,29 +73,25 @@
   .ed .btns { grid-column:1 / 3; display:flex; justify-content:flex-end; gap:6px; }
   .ed .b { cursor:pointer; padding:5px 12px; border-radius:4px; background:#2b3139; color:var(--fg); }
   .ed .b.ok { background:var(--yl); color:#181a20; font-weight:600; }
-  .note { color:#5e6673; font-size:11px; padding:0 14px 8px; }
-  .note .touch { display:none; }
   /* 휴대폰 */
   @media (max-width: 640px), (pointer: coarse) {
     html, body { height:100%; overflow:hidden; overscroll-behavior:none; }
     .tabs { padding:0 14px; gap:20px; }
     .stat { padding:8px 14px 9px; gap:10px; }
-    .stat .r { font-size:11.5px; gap:5px 10px; }
+    .s24 { font-size:10px; gap:2px 10px; }
     .head { padding:4px 8px 4px; gap:4px; }
     .ivs { flex:1 1 100%; }
     .ivs .btn { padding:7px 9px; font-size:13.5px; }
-    .tools { flex:1 1 100%; padding:0 2px 2px; }
-    .chip { padding:5px 11px; font-size:12.5px; }
+    .tools { flex:1 1 100%; padding:0 0 2px; }
+    .chip { padding:7px 9px; font-size:13.5px; }
     #wrap { padding:0 4px 4px; min-height:200px; }
     #wrap.vs { min-height:360px; }
     .ed { position:fixed; top:calc(env(safe-area-inset-top, 0px) + 70px); left:50%; transform:translateX(-50%); z-index:30; padding:14px 16px; font-size:14px; box-shadow:0 8px 30px #000c; }
     .ed.on { gap:10px 10px; }
     .ed input { font-size:16px; width:215px; padding:8px 8px; color-scheme:dark; }
     .ed .b { padding:9px 18px; font-size:14px; }
-    .note { font-size:10.5px; padding:0 12px 6px; }
-    .note .mouse { display:none; } .note .touch { display:inline; }
   }
-  @media (max-width: 360px) { .big { font-size:26px; } .stat .r { font-size:11px; } }
+  @media (max-width: 360px) { .big { font-size:26px; } .s24 { font-size:9.5px; } }
   /* 홈 화면 앱으로 열었을 때: 위 상태바(시계·배터리)와 그 아래 어두운 그라데이션을 피해서 아래로 */
   @media (display-mode: standalone) {
     body { padding-top: calc(env(safe-area-inset-top, 20px) + 26px); padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing:border-box; }
@@ -109,22 +108,24 @@
   <div class="l">
     <div class="name" id="title-box" title="누르면 BTC ↔ ETH"><span id="title">BTCUSDT</span><span class="tag">Perp</span><span class="sw">⇄</span></div>
     <div class="big" id="big">…</div>
-    <div class="sub"><span id="chg"></span><span class="k">Mark</span><span id="mark"></span></div>
-    <div class="sub"><span class="k">Funding</span><span id="fr"></span><span class="k" id="frt"></span></div>
+    <div class="sub"><span id="chg"></span><span class="k">Spot</span><span id="spot"></span></div>
   </div>
   <div class="r">
+    <div class="fund"><span class="k">Funding</span><span><span id="fr"></span> <span class="k" id="frt"></span></span></div>
+    <div class="s24">
     <span class="k">24h High</span><span id="s-h">–</span>
     <span class="k">24h Low</span><span id="s-l">–</span>
     <span class="k">24h Vol(<span id="s-base">BTC</span>)</span><span id="s-v">–</span>
     <span class="k">24h Vol(USDT)</span><span id="s-q">–</span>
+    </div>
   </div>
 </div>
 <div class="head">
   <span class="ivs" id="ivs"></span>
   <span class="tools">
     <span class="chip" id="b-ohlc">OHLC</span>
-    <span class="chip" id="b-cloud">구름대</span>
-    <span class="chip" id="b-dia">다이아</span>
+    <span class="chip" id="b-cloud">Cloud</span>
+    <span class="chip" id="b-dia">Diamond</span>
     <span class="chip vs" id="b-vs">VS</span>
     <span class="chip" id="b-dual" title="BTC·ETH 같이 보기">B+E</span>
   </span>
@@ -142,7 +143,6 @@
     </div>
   </div>
 </div>
-<div class="note"><span class="mouse">드래그: 좌우 이동 · 휠: 확대/축소 · 가격 칸 위아래 드래그: 세로 확대/축소 · 더블클릭: 원래대로 · 제목 클릭: BTC ↔ ETH · 바이낸스 무기한 선물 실시간</span><span class="touch">끌기: 이동 · 두 손가락: 확대/축소 · 가격 칸 위아래: 세로 크기 · 톡 또는 길게 누르기: 십자선 (켜진 채로 끌면 십자선이 움직임) · 두 번 톡: 원래대로</span></div>
 <script>
 "use strict";
 // ================= 설정 =================
@@ -193,19 +193,25 @@ async function fetchMany(sym, tf, total, pause = 0) {
 }
 
 // ================= 실시간 가격 (체결 + 펀딩비) =================
-const latest = {}, prevPx = {}, funding = {}, stats = {}, markPx = {};
+const latest = {}, prevPx = {}, funding = {}, stats = {}, spotPx = {};
 function connect() {
   const streams = SYMS.map(s => s.toLowerCase()).map(s => `${s}@aggTrade/${s}@markPrice@1s/${s}@ticker`).join("/");
   const ws = new WebSocket(`wss://fstream.binance.com/market/stream?streams=${streams}`);
   ws.onmessage = e => {
     const d = JSON.parse(e.data).data;
-    if (d.e === "markPriceUpdate") { funding[d.s] = [+d.r, +d.T]; markPx[d.s] = +d.p; }
+    if (d.e === "markPriceUpdate") { funding[d.s] = [+d.r, +d.T]; }
     else if (d.e === "24hrTicker") stats[d.s] = { P: +d.P, h: +d.h, l: +d.l, v: +d.v, q: +d.q };
     else latest[d.s] = d.p;
   };
   ws.onclose = () => setTimeout(connect, 1000);
 }
 connect();
+function connectSpot() {                                  // 현물 가격 (선물 가격 옆에 비교용으로 표시)
+  const ws = new WebSocket("wss://stream.binance.com:9443/stream?streams=" + SYMS.map(s => s.toLowerCase() + "@miniTicker").join("/"));
+  ws.onmessage = e => { const d = JSON.parse(e.data).data; if (d && d.s) spotPx[d.s] = +d.c; };
+  ws.onclose = () => setTimeout(connectSpot, 3000);
+}
+connectSpot();
 
 // ================= 구름대 공식 (데스크톱 앱과 같음) =================
 // MIX3 (2026-12-04): 가운데 선 = 지수평균 3개(짧은·중간·긴 봉 수)를 섞은 값, 폭 = k × ATR50
@@ -551,8 +557,8 @@ function draw() {
   if (cfg.dual) {                                         // 같이 보기: 아래 칸에 다른 코인을 같은 봉·같은 위치로
     const o = other(), m = cur();
     o.offset = Math.min(m.offset, o.maxOffset()); if (m.offset >= o.maxOffset() - 5) o.fetchOlder();
-    const t = o.sym + " Perp  ⇅";
-    if (t !== ctitleTxt) document.getElementById("ctitle").textContent = ctitleTxt = t;
+    const t = "dual:" + o.sym;
+    if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${o.sym}</b><span class="tag">Perp</span><span class="sw">⇅</span>`; }
     ctx = ctx2; try { drawChart(o, W2, H2, "cmp"); } finally { ctx = ctx1; }
   } else if (cfg.compare) { ctx = ctx2; try { drawCompare(); } finally { ctx = ctx1; } }
 }
@@ -943,7 +949,7 @@ function paintStat() {                                    // 큰 현재가 · �
     const c = $("chg"); setT(c, `${st.P >= 0 ? "+" : ""}${st.P.toFixed(2)}%`); c.className = st.P >= 0 ? "up" : "dn";
     setT($("s-h"), fmt(st.h)); setT($("s-l"), fmt(st.l)); setT($("s-v"), fmtBig(st.v)); setT($("s-q"), fmtBig(st.q));
   } else { setT($("chg"), ""); for (const id of ["s-h", "s-l", "s-v", "s-q"]) setT($(id), "–"); }
-  setT($("mark"), markPx[s] ? fmt(markPx[s]) : "");
+  setT($("spot"), spotPx[s] ? fmt(spotPx[s]) : "–");
   if (f) {
     const left = Math.max(0, Math.floor((f[1] - Date.now()) / 1000));
     setT($("frt"), `${pad(Math.floor(left / 3600))}:${pad(Math.floor(left % 3600 / 60))}:${pad(left % 60)}`);
