@@ -813,9 +813,10 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   ctx.save(); ctx.beginPath(); ctx.rect(-step, top - 6, pw + 2 * step, bot - top + 12); ctx.clip();
   for (let i = 0; i < vis.length; i++) {
     const [t, o, h, l, c] = vis[i], cx = (i + slot0) * step + step / 2, col = c >= o ? UP : DN;
-    line(Math.round(cx), y(h), Math.round(cx), y(l), col);
+    const wx = Math.round(cx), hw = Math.max(0, Math.round((body - 1) / 2));   // 심지(1px)가 몸통 정중앙에 오도록 몸통을 심지 기준 좌우 같은 폭으로
+    line(wx, y(h), wx, y(l), col);
     const y1 = Math.min(y(o), y(c)), y2 = Math.max(y(o), y(c));
-    rect(cx - body / 2, y1, cx + body / 2, Math.max(y2, y1 + 1), col);
+    rect(wx - hw, y1, wx + 1 + hw, Math.max(y2, y1 + 1), col);
   }
   // 다이아
   if (cfg.dia) {
@@ -871,7 +872,8 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0); ctx.globalAlpha = 0.6;
       for (let i = 0; i < vis.length; i++) {
         const k = vis[i], cx = (i + slot0) * step + step / 2, bh = Math.max(1, k[5] / vmax * vh);
-        rect(cx - body / 2, vBot - bh, cx + body / 2, vBot, k[4] >= k[1] ? UP : DN);
+        const wx = Math.round(cx), hw = Math.max(0, Math.round((body - 1) / 2));   // 캔들 몸통과 같은 자리·폭
+        rect(wx - hw, vBot - bh, wx + 1 + hw, vBot, k[4] >= k[1] ? UP : DN);
       }
       ctx.globalAlpha = 1; ctx.restore();
     }
@@ -1108,9 +1110,10 @@ function drawCompare() {
   cs.forEach((k, i) => {
     if (!k) return;
     const [, o, h, l, c] = k, cx = i * step + step / 2, col = c >= o ? UP : DN;
-    line(Math.round(cx), y(h), Math.round(cx), y(l), col);
+    const wx = Math.round(cx), hw = Math.max(0, Math.round((body - 1) / 2));   // 심지(1px)가 몸통 정중앙에 오도록 몸통을 심지 기준 좌우 같은 폭으로
+    line(wx, y(h), wx, y(l), col);
     const y1 = Math.min(y(o), y(c)), y2 = Math.max(y(o), y(c));
-    rect(cx - body / 2, y1, cx + body / 2, Math.max(y2, y1 + 1), col);
+    rect(wx - hw, y1, wx + 1 + hw, Math.max(y2, y1 + 1), col);
   });
   if (showDia) {                                         // 과거 구간의 다이아 (지금 차트와 같은 규칙)
     const first = have[0][0], last = have[have.length - 1][0], from = first - DIA_PAST_WARM * ms;
