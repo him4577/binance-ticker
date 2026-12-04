@@ -200,11 +200,12 @@
     <div class="l">
       <div class="name" style="cursor:default"><span>Cycle Low Multiple</span><span class="tag" id="cy-tag">BTC</span></div>
       <div class="big" id="cy-big">…</div>
-      <div class="sub"><span class="k">Cycle Low</span><span id="cy-low"></span><span class="k" id="cy-lowd"></span></div>
+      <div class="sub"><span id="cy-chg"></span><span class="k">Multiple</span><span id="cy-mult"></span></div>
     </div>
     <div class="r">
       <div class="s24">
-      <span class="k" id="cy-pxk">BTC</span><span id="cy-px">–</span>
+      <span class="k">Cycle Low</span><span id="cy-low">–</span>
+      <span class="k">Low Date</span><span id="cy-lowd">–</span>
       <span class="k">Cycle High</span><span id="cy-hi">–</span>
       <span class="k">Halving</span><span id="cy-day">–</span>
       <span class="k">Prev Cycle</span><span id="cy-prev">–</span>
@@ -1538,9 +1539,13 @@ function cyDraw() {
   const S = (id, v) => { const el = document.getElementById(id); if (el.textContent !== v) el.textContent = v; };
   // ---- 위쪽 숫자
   const n = px.length, now = px[n - 1], mult = now / last.lo, relNow = last.off + n - 1, prev = eras[eras.length - 2];
-  S("cy-tag", coin); S("cy-pxk", coin); S("cy-big", cyFmt(mult)); S("px-CYCLE", cyFmt(mult));
+  // 큰 숫자 = 지금 가격 (가격 탭과 같은 선물 가격·색), 그 아래 24시간 등락률 + 지금 배수
+  const bigEl = document.getElementById("cy-big"), bcls = "big " + (document.getElementById("px-" + sym).className.includes("dn") ? "dn" : "up"), st24 = stats[sym], chgEl = document.getElementById("cy-chg");
+  S("cy-tag", coin); S("cy-big", fmt(latest[sym] != null ? +latest[sym] : now)); if (bigEl.className !== bcls) bigEl.className = bcls;
+  S("cy-chg", st24 ? `${st24.P >= 0 ? "+" : ""}${st24.P.toFixed(2)}%` : ""); chgEl.className = st24 && st24.P < 0 ? "dn" : "up";
+  S("cy-mult", cyFmt(mult)); S("px-CYCLE", cyFmt(mult));
   S("cy-low", cyPx(last.lo)); S("cy-lowd", cyDate(d0 + last.loI));
-  S("cy-px", cyPx(now)); S("cy-hi", cyFmt(last.hi / last.lo));
+  S("cy-hi", cyFmt(last.hi / last.lo));
   S("cy-day", "D" + cyDay(relNow));
   const pi = prev ? relNow - prev.off : -1;
   S("cy-prev", prev && pi >= prev.i0 && pi < prev.i1 ? cyFmt(px[pi] / prev.lo) : "–");
@@ -1716,7 +1721,7 @@ function cyDraw() {
   window.addEventListener("resize", () => { cy.dirty = true; });
   if (window.ResizeObserver) new ResizeObserver(() => { cy.dirty = true; }).observe(document.getElementById("cy-wrap"));
   document.addEventListener("visibilitychange", () => { if (!document.hidden && cfg.cyc) { cy.dirty = true; cyLoad(); } });
-  setInterval(() => { if (cfg.cyc && !document.hidden) { cy.dirty = true; cyLoad(); } }, 2000);
+  setInterval(() => { if (cfg.cyc && !document.hidden) { cy.dirty = true; cyLoad(); } }, 1000);
   if (cfg.cyc) cyShow();
 }
 function render(t) {
