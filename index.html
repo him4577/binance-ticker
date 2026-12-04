@@ -236,30 +236,81 @@ async function fetchWin(sym, iv, ws, we, bulk = true) {               // 한 구
   }
   return got;
 }
-const winCache = new Map(), WIN_KEEP = 100;             // 한 번 받은 과거 구간은 다시 안 받음 (날짜를 옮겨도 겹치는 부분은 그대로 씀)
+// 지나간 봉은 바뀌지 않으므로 한 번 받으면 이 기기에 저장해 두고 다시는 거래소에 묻지 않음 (요청 한도·차단 걱정 줄이기)
+//   · 1000봉짜리 고정 구간 단위로 저장. 다 지난 구간은 영구히 그대로 씀
+//   · 아직 봉이 생기는 마지막 구간은 저장해 둔 뒤쪽의 새 봉만 조금 받아 이어 붙임
+const winCache = new Map(), WIN_KEEP = 200, partMem = new Map(), winBusy = new Map(), KL_MAX = 2000;
+const netCount = [0, 0];                                // [거래소에 실제로 보낸 구간 요청, 저장해 둔 것으로 해결한 구간]
+let klDb = null;
+const klOpen = new Promise(res => {
+  try {
+    const rq = indexedDB.open("bticker-klines", 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore("w").createIndex("ts", "ts");
+    rq.onsuccess = () => { klDb = rq.result; res(); klPrune(); };
+    rq.onerror = rq.onblocked = () => res();
+  } catch (e) { res(); }
+});
+function klGet(key) {
+  return klOpen.then(() => new Promise(res => {
+    if (!klDb) return res(null);
+    try { const rq = klDb.transaction("w").objectStore("w").get(key); rq.onsuccess = () => res(rq.result || null); rq.onerror = () => res(null); }
+    catch (e) { res(null); }
+  }));
+}
+function klPut(key, rows, done) {
+  if (!klDb) return;
+  try {
+    const a = new Float64Array(rows.length * 6);
+    rows.forEach((r, i) => a.set(r, i * 6));
+    klDb.transaction("w", "readwrite").objectStore("w").put({ a, done, ts: Date.now() }, key);
+  } catch (e) {}
+}
+function klPrune() {                                    // 너무 많이 쌓이면 오래된 것부터 지움
+  try {
+    const st = klDb.transaction("w", "readwrite").objectStore("w"), cq = st.count();
+    cq.onsuccess = () => {
+      let drop = cq.result - KL_MAX * 3 / 4; if (cq.result <= KL_MAX) return;
+      st.index("ts").openCursor().onsuccess = ev => { const c = ev.target.result; if (c && drop-- > 0) { c.delete(); c.continue(); } };
+    };
+  } catch (e) {}
+}
+const klRows = a => { const out = []; for (let i = 0; i + 5 < a.length; i += 6) out.push([a[i], a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5]]); return out; };
+async function loadWin(sym, iv, w, bulk) {              // 구간 하나: 저장해 둔 것 → 거래소 순서
+  const key = sym + "|" + iv + "|" + w, ms = INTERVALS[iv], size = 1000 * ms, we = w + size - 1;
+  const pm = partMem.get(key); if (pm && Date.now() - pm[0] < 30e3) return pm[1];      // 마지막 구간: 30초 안에는 다시 안 받음
+  const rec = await klGet(key);
+  let rows = rec ? klRows(rec.a) : null, done = !!(rec && rec.done);
+  if (done) netCount[1]++;
+  else {
+    const now = Date.now(); netCount[0]++;
+    if (rows && rows.length) {                          // 저장해 둔 뒤의 새 봉만 (마지막 봉은 진행 중이었을 수 있어 다시 받음)
+      const last = rows[rows.length - 1][0], n = Math.min(1000, Math.max(2, Math.floor((Math.min(now, we) - last) / ms) + 2));
+      const add = await limited(() => fetchKlines(sym, iv, n, we, last, bulk));
+      if (add.length) rows = rows.filter(r => r[0] < add[0][0]).concat(add);
+    } else rows = await limited(() => fetchWin(sym, iv, w, we, bulk));
+    done = w + size <= now;
+    klPut(key, rows, done);
+    if (!done) partMem.set(key, [Date.now(), rows]);
+  }
+  if (done) { partMem.delete(key); winCache.set(key, rows); while (winCache.size > WIN_KEEP) winCache.delete(winCache.keys().next().value); }
+  return rows;
+}
 async function fetchRange(sym, iv, s, e, bulk = true) {                // 1000봉짜리 고정 구간으로 나눠, 없는 구간만 동시에 받음
-  const ms = INTERVALS[iv], size = 1000 * ms, now = Date.now(), wins = [];
+  const size = 1000 * INTERVALS[iv], wins = [];
   for (let w = s - s % size; w <= e; w += size) wins.push(w);
   const parts = await Promise.all(wins.map(w => {
     const key = sym + "|" + iv + "|" + w, hit = winCache.get(key);
     if (hit) { winCache.delete(key); winCache.set(key, hit); return hit; }      // 최근에 쓴 것이 뒤로
-    return limited(() => fetchWin(sym, iv, w, w + size - 1, bulk)).then(rows => { if (w + size <= now) winCache.set(key, rows); return rows; });
+    let p = winBusy.get(key);                           // 같은 구간을 두 곳에서 동시에 찾으면 한 번만 받음
+    if (!p) { p = loadWin(sym, iv, w, bulk).finally(() => winBusy.delete(key)); winBusy.set(key, p); }
+    return p;
   }));
-  while (winCache.size > WIN_KEEP) winCache.delete(winCache.keys().next().value);
   const out = new Map(); for (const p of parts) for (const r of p) out.set(r[0], r);
   return [...out.keys()].sort((x, y) => x - y).map(t => out.get(t));
 }
-async function fetchMany(sym, tf, total, pause = 0) {
-  const out = new Map(); let end = null;
-  while (out.size < total) {
-    const rows = await fetchKlines(sym, tf, 1000, end, null, true);   // 1000개씩 (같은 양을 받는 데 한도를 덜 씀)
-    if (!rows.length) break;
-    for (const r of rows) out.set(r[0], r);
-    end = rows[0][0] - 1;
-    if (rows.length < 1000) break;
-    if (pause) await sleep(pause);
-  }
-  return [...out.keys()].sort((a, b) => a - b).map(t => out.get(t)).slice(-total);
+async function fetchMany(sym, tf, total) {              // 최근 total 개. 저장해 둔 구간은 다시 안 받음
+  const now = Date.now();
+  return (await fetchRange(sym, tf, now - total * INTERVALS[tf], now)).slice(-total);
 }
 
 // ================= 실시간 가격 (체결 + 펀딩비) =================
