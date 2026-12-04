@@ -575,10 +575,6 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = lo + span * fr; line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
   const vs = vSlots(t0, view, ms, pw);
   for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, bot + 4, GRID); }
-  if (cfg.cloud && ch.cloud.k["1m"]) {                    // 왼쪽 위: 구름대 색 안내
-    let x = 4; text("구름대", x, 9, DIM); x += ctx.measureText("구름대").width + 8;
-    for (const [, tf, , , cols] of CLOUD_SPECS) { text(tf, x, 9, cols[0]); x += ctx.measureText(tf).width + 8; }
-  }
   // 구름대
   if (cfg.cloud) {
     const cd = ch.cloud, price = ch.candles[n - 1][4], tLast = ch.candles[n - 1][0];
