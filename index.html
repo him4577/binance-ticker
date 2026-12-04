@@ -1439,10 +1439,10 @@ const CY_SRC = {                                          // d0 = 표의 첫날 
 };
 const CY_HALV = ["2012-11-28", "2016-07-09", "2020-05-11", "2024-04-20", "2028-04-17"].map(d => Date.parse(d) / 864e5);   // 마지막은 예상일
 const CY_COL = ["#e040f8", "#00b8d0", "#f89800", "#00e070", "#eeeeee"];      // 구름대 색 (4h·1h·15m·5m·1m)
-const CY_MIN = -760, CY_MAX = 760, CY_SPAN0 = 1460;
+const CY_MIN = -760, CY_MAX = 760, CY_X0 = -770, CY_SPAN0 = 1600, CY_SMAX = 2000;   // 처음 화면은 양옆에 조금 여백
 const cv3 = document.getElementById("cv3"), ctx3 = cv3.getContext("2d");
 const cy = { st: {}, eras: [], mouse: null, dirty: true, geo: null };
-const cyV = { x0: -730, x1: 730, yz: 1, yo: 0, vx: 0, vy: 0, zoom: null };
+const cyV = { x0: CY_X0, x1: CY_X0 + CY_SPAN0, yz: 1, yo: 0, vx: 0, vy: 0, zoom: null };
 for (const s in CY_SRC) cy.st[s] = { px: CY_SRC[s].px, at: 0, busy: false };
 const cySym = () => CY_SRC[cfg.cySym] ? cfg.cySym : "BTCUSDT";
 const cyFmt = m => (m >= 100 ? Math.round(m).toLocaleString("en-US") : m >= 10 ? m.toFixed(1) : m.toFixed(2)) + "×";
@@ -1498,11 +1498,11 @@ function cyLegend() {
 }
 function cyShow() { cyLegend(); cy.dirty = true; cyLoad(); }
 function cySetX(x0, span) {
-  span = Math.max(20, Math.min(CY_MAX - CY_MIN, span));
-  x0 = Math.max(CY_MIN, Math.min(CY_MAX - span, x0));
+  span = Math.max(20, Math.min(CY_SMAX, span));
+  x0 = Math.max(CY_MIN - span * 0.6, Math.min(CY_MAX - span * 0.4, x0));   // 선의 끝이 화면 가운데쯤 올 때까지는 빈 곳으로 넘겨 볼 수 있음
   cyV.x0 = x0; cyV.x1 = x0 + span; cy.dirty = true;
 }
-function cyReset() { cyV.vx = cyV.vy = 0; cyV.zoom = null; cyV.yz = 1; cyV.yo = 0; cySetX(-CY_SPAN0 / 2, CY_SPAN0); }
+function cyReset() { cyV.vx = cyV.vy = 0; cyV.zoom = null; cyV.yz = 1; cyV.yo = 0; cySetX(CY_X0, CY_SPAN0); }
 function cyStep(dt) {                                     // 확대/축소는 목표까지 부드럽게, 끌다 놓으면 여운
   const g = cy.geo; if (!g) return;
   const z = cyV.zoom;
@@ -1538,7 +1538,8 @@ function cyDraw() {
   if (cv3.width !== (w * dpr | 0) || cv3.height !== (h * dpr | 0)) { cv3.width = w * dpr; cv3.height = h * dpr; }
   ctx = ctx3; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1; ctx.setLineDash([]); ctx.lineWidth = 1; ctx.font = FONT;
   ctx.clearRect(0, 0, w, h);
-  const axW = 50, pw = w - axW, top = 26, bot = h - 36, X0 = cyV.x0, X1 = cyV.x1;
+  const axW = 50, pw = w - axW, top = 26, bot = h - 24, X0 = cyV.x0, X1 = cyV.x1;
+  ctx.save(); ctx.translate(axW, 0);                       // 배수 숫자 칸은 왼쪽 (x < 0), 그림은 0 ~ pw
   const vis = eras.filter(e => !cyOff(e.k));
   for (const e of vis) { e.a = Math.max(e.i0, Math.floor(X0 - e.off) - 1); e.b = Math.min(e.i1, Math.ceil(X1 - e.off) + 2); }
   // 세로 범위: 화면에 보이는 부분에 맞춤 (확대하면 그 구간이 위아래로 꽉 차게) + 숫자 칸을 끌어 바꾼 배율
@@ -1549,7 +1550,7 @@ function cyDraw() {
   if (cyV.yz === 1) cyV.yo = 0;
   const half = (l1 - l0) / 2 * cyV.yz, lnLo = (l0 + l1) / 2 + cyV.yo - half, lr = 2 * half;
   const X = d => (d - X0) / (X1 - X0) * pw, Y = m => bot - (Math.log(m) - lnLo) / lr * (bot - top);
-  cy.geo = { w, pw, top, bot, lr };
+  cy.geo = { w, pw, top, bot, lr, axW };
   // 가로 눈금: 1·2·5 배수, 너무 확대돼 모자라면 고른 간격으로
   const mLo = Math.exp(lnLo), mHi = Math.exp(lnLo + lr), used = [], ticks = [];
   const add = (v, gap) => { const y = Y(v); if (y < top + 4 || y > bot - 2 || used.some(u => Math.abs(u - y) < gap)) return; used.push(y); ticks.push([v, y]); };
@@ -1558,15 +1559,18 @@ function cyDraw() {
     const raw = (mHi - mLo) / 6, p10 = 10 ** Math.floor(Math.log10(raw)), st = [1, 2, 2.5, 5, 10].find(v => v * p10 >= raw) * p10;
     for (let v = Math.ceil(mLo / st) * st; v <= mHi; v += st) add(+v.toPrecision(10), 24);
   }
-  const tl = v => (v >= 100 ? Math.round(v).toLocaleString("en-US") : +v.toFixed(v >= 10 ? 1 : 3) + "") + "×";
-  for (const [v, y] of ticks) { line(0, y | 0, pw, y | 0, GRID); text(tl(v), pw + 6, y | 0, DIM); }
-  // 세로 눈금: 반감기에서 며칠 (0 = 반감기) + 그 아래 지금 구간의 실제 날짜
-  const span = X1 - X0, want = pw > 560 ? 10 : 6, stepD = [5, 10, 20, 50, 100, 200, 400].find(v => span / v <= want) || 400;
-  for (let d = Math.ceil(X0 / stepD) * stepD; d <= X1; d += stepD) {
-    const x = X(d) | 0; if (x < 14 || x > pw - 14) { if (!d && x >= 0 && x <= pw) line(x, top - 6, x, bot, TAG, [3, 3]); continue; }
-    line(x, top - 6, x, bot, d ? GRID : TAG, d ? null : [3, 3]);
-    text(cyDay(d), x, bot + 11, d ? DIM : FG, "center");
-    text(cyDate(last.h + d).slice(2, stepD < 50 ? 10 : 7).replace(/-/g, "."), x, bot + 25, DIM, "center");
+  const tl = v => (v >= 1e4 ? +(v / 1e3).toPrecision(3) + "K" : v >= 100 ? Math.round(v).toLocaleString("en-US") : +v.toFixed(v >= 10 ? 1 : 3) + "") + "×";
+  for (const [v, y] of ticks) { line(0, y | 0, pw, y | 0, GRID); text(tl(v), -6, y | 0, DIM, "right"); }
+  // 세로 눈금: 반감기에서 며칠 (0 = 반감기). 숫자 사이에 숫자 없는 가는 선을 하나씩 더
+  const span = X1 - X0, stepD = [2, 5, 10, 20, 50, 100, 200, 400].find(v => v / span * pw >= 38) || 400, minor = stepD / 2;
+  let lastR = -1e9;
+  for (let d = Math.ceil(X0 / minor) * minor; d <= X1; d += minor) {
+    const x = X(d) | 0, major = d % stepD === 0;
+    line(x, major ? top - 6 : top, x, bot, d ? (major ? GRID : "#1f232b") : TAG, d ? null : [3, 3]);
+    if (!major) continue;
+    const t = cyDay(d), tw = ctx.measureText(t).width;
+    if (x - tw / 2 < lastR + 6 || x + tw / 2 > pw) continue;
+    text(t, x, bot + 12, d ? DIM : FG, "center"); lastR = x + tw / 2;
   }
   line(0, bot, pw, bot, GRID);
   // 선: 지난 구간은 가늘게, 지금 구간은 굵게
@@ -1584,12 +1588,9 @@ function cyDraw() {
     ctx.fillStyle = CY_COL[last.k]; ctx.beginPath(); ctx.arc(X(relNow), nowY, 3.2, 0, 6.3); ctx.fill();
   }
   ctx.restore();
-  // 왼쪽 숫자: 그 배수가 지금 구간에서는 얼마인가 (가격)
-  const kp = v => v >= 1e6 ? +(v / 1e6).toPrecision(3) + "M" : v >= 1e4 ? +(v / 1e3).toPrecision(3) + "K" : cyPx(v);
-  for (const [v, y] of ticks) text(kp(v * last.lo), 3, (y | 0) - 7, DIM);
-  if (nowOn) { rrect(pw + 2, (nowY | 0) - 8, w - 1, (nowY | 0) + 9, 3, CY_COL[last.k]); text(cyFmt(mult), pw + 6, (nowY | 0) + 1, BGC); }
+  if (nowOn) { rrect(1 - axW, (nowY | 0) - 8, -2, (nowY | 0) + 9, 3, CY_COL[last.k]); text(cyFmt(mult), -6, (nowY | 0) + 1, BGC, "right"); }
   // 십자선: 선마다 날짜 · 종가 · 배수
-  const m = cy.mouse && cy.mouse.x <= pw ? cy.mouse : null;
+  const m = cy.mouse && cy.mouse.x >= 0 ? cy.mouse : null;
   if (m) {
     const day = Math.round(X0 + m.x / pw * span), x = X(day), my = Math.min(Math.max(m.y, top), bot);
     line(x | 0, top - 6, x | 0, bot, CROSS, [3, 3]); line(0, my | 0, pw, my | 0, CROSS, [3, 3]);
@@ -1600,9 +1601,9 @@ function cyDraw() {
       if (y >= top - 4 && y <= bot) { ctx.fillStyle = BGC; ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 6.3); ctx.fill(); ctx.fillStyle = CY_COL[e.k]; ctx.beginPath(); ctx.arc(x, y, 3, 0, 6.3); ctx.fill(); }
       rows.push([CY_COL[e.k], cyDate(d0 + i), cyPx(px[i]), cyFmt(v)]);
     }
-    const t = "D" + cyDay(day), tw = ctx.measureText(t).width + 10, bx = Math.min(Math.max(x - tw / 2, 0), pw - tw);
-    rrect(bx, bot + 3, bx + tw, bot + 20, 3, TAG); text(t, bx + tw / 2, bot + 12, CROSS_C, "center");
-    rrect(pw + 2, (my | 0) - 8, w - 1, (my | 0) + 9, 3, TAG); text(cyFmt(Math.exp(lnLo + (bot - my) / (bot - top) * lr)), pw + 6, (my | 0) + 1, CROSS_C);
+    const t = "Halving " + cyDay(day) + "D", tw = ctx.measureText(t).width + 12, bx = Math.min(Math.max(x - tw / 2, 0), pw - tw);
+    rrect(bx, bot + 3, bx + tw, bot + 21, 3, TAG); text(t, bx + tw / 2, bot + 12, CROSS_C, "center");
+    rrect(1 - axW, (my | 0) - 8, -2, (my | 0) + 9, 3, TAG); text(cyFmt(Math.exp(lnLo + (bot - my) / (bot - top) * lr)), -6, (my | 0) + 1, CROSS_C, "right");
     if (rows.length) {
       const c1 = Math.max(...rows.map(q => ctx.measureText(q[1]).width)), c2 = Math.max(...rows.map(q => ctx.measureText(q[2]).width)), c3 = Math.max(...rows.map(q => ctx.measureText(q[3]).width));
       const bw = 8 + 12 + c1 + 12 + c2 + 12 + c3 + 8, bh = rows.length * 17 + 8;
@@ -1620,13 +1621,14 @@ function cyDraw() {
     put("D" + cyDay(relNow), DIM);
     for (const e of vis) { const i = relNow - e.off; if (i >= e.i0 && i < e.i1) put(cyFmt(px[i] / e.lo), CY_COL[e.k]); }
   }
+  ctx.restore();
   ctx = ctx1;
 }
 {
   const pts = new Map(); let drag = null, lastTap = 0, lastDrag = 0;
-  const pos = e => { const r = cv3.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  const pos = e => { const r = cv3.getBoundingClientRect(); return [e.clientX - r.left - (cy.geo ? cy.geo.axW : 50), e.clientY - r.top]; };   // 그림 기준 (왼쪽 숫자 칸은 음수)
   const span = () => cyV.x1 - cyV.x0, dayAt = x => cyV.x0 + x / cy.geo.pw * span();
-  const onAxis = p => p[0] > cy.geo.pw;
+  const onAxis = p => p[0] < 0;
   const stop = () => { cyV.vx = cyV.vy = 0; cyV.zoom = null; };
   cv3.addEventListener("pointerdown", e => {
     try { cv3.setPointerCapture(e.pointerId); } catch (x) {}
@@ -1656,7 +1658,7 @@ function cyDraw() {
       if (d.touch && d.moved) cy.mouse = null;
     } else if (d && d.pinch && pts.size >= 2) {
       const [a, b] = [...pts.values()], q = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
-      const sp = Math.max(20, Math.min(CY_MAX - CY_MIN, d.s0 * d.pinch / q)), mx = Math.min(Math.max((a[0] + b[0]) / 2, 0), g.pw);
+      const sp = Math.max(20, Math.min(CY_SMAX, d.s0 * d.pinch / q)), mx = Math.min(Math.max((a[0] + b[0]) / 2, 0), g.pw);
       cySetX(d.day - mx / g.pw * sp, sp); lastDrag = Date.now();
     } else if (d && d.cross && !d.pinch) {                  // 십자선 옮기기
       if (Math.abs(p[0] - d.x0) > 4 || Math.abs(p[1] - d.y0) > 4) d.moved = true;
@@ -1701,7 +1703,7 @@ function cyDraw() {
     e.preventDefault(); const g = cy.geo; if (!g) return;
     if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { cyV.zoom = null; cySetX(cyV.x0 + e.deltaX / g.pw * span(), span()); return; }
     const c0 = cyV.zoom ? cyV.zoom.to : span(), x = Math.min(Math.max(pos(e)[0], 0), g.pw);
-    const to = Math.max(20, Math.min(CY_MAX - CY_MIN, c0 * Math.exp(Math.max(-150, Math.min(150, e.deltaY)) * 0.0016)));
+    const to = Math.max(20, Math.min(CY_SMAX, c0 * Math.exp(Math.max(-150, Math.min(150, e.deltaY)) * 0.0016)));
     cyV.vx = 0; cyV.zoom = { to, v: cyV.zoom ? cyV.zoom.v : span(), x, day: dayAt(x) }; cy.dirty = true;
   }, { passive: false });
   window.addEventListener("resize", () => { cy.dirty = true; });
