@@ -197,7 +197,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 // 거래소 요청 한도 지키기 (분당 2400. 넘으면 IP 가 차단되고, 차단 중에 또 보내면 더 길어짐)
 //   · 차단 응답(429/418)이나 연결 실패가 오면 한동안 아무 요청도 안 보냄
 //   · 긴 기록 받기(bulk)는 이번 1분 사용량이 BULK_BUDGET 을 넘으면 다음 1분까지 쉼
-let restUntil = 0, wMin = 0, wUsed = 0; const BULK_BUDGET = 1000;
+let restUntil = 0, wMin = 0, wUsed = 0; const BULK_BUDGET = 1700;
 async function fetchKlines(sym, iv, limit, end, start, bulk) {
   if (bulk) while (Date.now() >= restUntil && wUsed > BULK_BUDGET && Math.floor(Date.now() / 6e4) === wMin) await sleep(1000);
   if (Date.now() < restUntil) throw new Error("rest blocked");
@@ -226,9 +226,9 @@ async function limited(fn) {
   netBusy++;
   try { return await fn(); } finally { netBusy--; const n = netWait.shift(); if (n) n(); }
 }
-async function fetchWin(sym, iv, ws, we) {               // 한 구간(최대 1000봉). 선물 기록이 없는 앞부분은 현물로
+async function fetchWin(sym, iv, ws, we, bulk = true) {               // 한 구간(최대 1000봉). 선물 기록이 없는 앞부분은 현물로
   const ms = INTERVALS[iv];
-  let got = await fetchKlines(sym, iv, 1000, we, ws, true);
+  let got = await fetchKlines(sym, iv, 1000, we, ws, bulk);
   const first = got.length ? got[0][0] : we + 1;
   if (first >= ws + ms) {
     const r = await fetch(`${SPOT_REST}?symbol=${sym}&interval=${iv}&limit=1000&startTime=${ws}&endTime=${first - 1}`);
@@ -237,11 +237,16 @@ async function fetchWin(sym, iv, ws, we) {               // 한 구간(최대 10
   }
   return got;
 }
-async function fetchRange(sym, iv, s, e) {                // 1000봉씩 나눠 여러 개를 동시에 받음 (구간을 미리 알아서 가능)
-  const ms = INTERVALS[iv], wins = [];
-  if (iv !== "3d" && iv !== "1w") s -= s % ms;
-  for (let w = s; w <= e; w += 1000 * ms) wins.push([w, Math.min(w + 1000 * ms - 1, e)]);
-  const parts = await Promise.all(wins.map(([ws, we]) => limited(() => fetchWin(sym, iv, ws, we))));
+const winCache = new Map(), WIN_KEEP = 100;             // 한 번 받은 과거 구간은 다시 안 받음 (날짜를 옮겨도 겹치는 부분은 그대로 씀)
+async function fetchRange(sym, iv, s, e, bulk = true) {                // 1000봉짜리 고정 구간으로 나눠, 없는 구간만 동시에 받음
+  const ms = INTERVALS[iv], size = 1000 * ms, now = Date.now(), wins = [];
+  for (let w = s - s % size; w <= e; w += size) wins.push(w);
+  const parts = await Promise.all(wins.map(w => {
+    const key = sym + "|" + iv + "|" + w, hit = winCache.get(key);
+    if (hit) { winCache.delete(key); winCache.set(key, hit); return hit; }      // 최근에 쓴 것이 뒤로
+    return limited(() => fetchWin(sym, iv, w, w + size - 1, bulk)).then(rows => { if (w + size <= now) winCache.set(key, rows); return rows; });
+  }));
+  while (winCache.size > WIN_KEEP) winCache.delete(winCache.keys().next().value);
   const out = new Map(); for (const p of parts) for (const r of p) out.set(r[0], r);
   return [...out.keys()].sort((x, y) => x - y).map(t => out.get(t));
 }
@@ -814,7 +819,7 @@ async function cmpFetch(key, s, e) {                     // 화면에 필요한�
   cmp.fetching = true;
   const [sym, iv] = key.split("|"), ms = INTERVALS[iv], st = cmpStore(key);
   try {
-    for (const k of await fetchRange(sym, iv, s - ms, e)) st.rows.set(k[0], k);
+    for (const k of await fetchRange(sym, iv, s - ms, e, false)) st.rows.set(k[0], k);   // 화면에 보이는 캔들 → 기다리지 않고 바로
     st.spans.push([s, e]);
   } catch (err) { cmp.retryAt = Date.now() + 5000; }
   st.keys = [...st.rows.keys()].sort((a, b) => a - b);
@@ -833,13 +838,13 @@ async function pastNeed(p, lo, hi) {
   const now = Date.now(); hi = Math.min(hi, now);
   if (hi <= lo || p.busy || now < p.retryAt) return;
   if (p.rng && p.rng[0] <= lo && hi <= p.rng[1]) return;
-  const pad = Math.max(Math.min(hi - lo, 3 * 864e5), 864e5), fs = lo - pad, fe = Math.min(hi + pad, now);
+  const pad = Math.max(Math.min(hi - lo, 10 * 864e5), 864e5), fs = lo - pad, fe = Math.min(hi + pad, now);
   p.busy = true;
   try {
     const k = {};
     await Promise.all(Object.keys(BASE_MS).map(async tf => {   // 다섯 가지 봉을 한꺼번에
-      const ms = BASE_MS[tf], total = PAST_WARM[tf] + Math.min(Math.floor((fe - fs) / ms) + 1, PAST_EXTRA[tf]);
-      k[tf] = await fetchRange(p.cd.sym, tf, fe - total * ms, fe);
+      const ms = BASE_MS[tf], n = Math.floor((fe - fs) / ms) + 1, end = n <= PAST_EXTRA[tf] ? fe : hi;   // 다 못 받는 짧은 봉은 화면 오른쪽 끝에 맞춤
+      k[tf] = await fetchRange(p.cd.sym, tf, end - (PAST_WARM[tf] + Math.min(n, PAST_EXTRA[tf])) * ms, end);
     }));
     p.cd.compute(k); p.rng = [fs, fe];
   } catch (e) { p.retryAt = Date.now() + 5000; }
