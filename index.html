@@ -84,7 +84,7 @@
   .ed .b { cursor:pointer; padding:5px 12px; border-radius:4px; background:#2b3139; color:var(--fg); }
   .ed .b.ok { background:var(--fg); color:#181a20; font-weight:600; }
   /* 당겨서 새로 고침 (휴대폰): 화면 전체가 손가락을 따라 내려오고, 위에 드러난 빈 곳에 새로 고침 표시 */
-  #ptr { position:fixed; left:50%; top:0; width:34px; height:34px; margin-left:-17px; opacity:0; z-index:60; pointer-events:none; }
+  #ptr { position:fixed; left:50%; top:0; width:18px; height:18px; margin-left:-9px; opacity:0; z-index:60; pointer-events:none; }
   #ptr svg { width:100%; height:100%; display:block; overflow:visible; }
   #ptr svg > * { transform-box:fill-box; transform-origin:50% 50%; }
   #ptr .po { transform-origin:0 0; } #ptr .pt { transform-origin:100% 100%; }
@@ -1769,7 +1769,7 @@ requestAnimationFrame(render);
     const top = parseFloat(getComputedStyle(document.body).paddingTop) || 0, p = Math.min(v / TRIG, 1);
     for (const n of parts()) { n.classList.toggle("ptr-back", !!anim); n.style.transform = v ? `translateY(${v}px)` : ""; }
     el.style.transition = anim ? "transform .22s ease-out, opacity .22s" : "";
-    el.style.transform = `translateY(${top + Math.max(v / 2 - 17, 4)}px) scale(${p >= 1 ? 1.08 : 1})`;
+    el.style.transform = `translateY(${top + Math.max(v / 2 - 9, 4)}px) scale(${p >= 1 ? 1.08 : 1})`;
     el.style.opacity = Math.min(1, v / 24); pose(p);
   };
   addEventListener("touchstart", e => {
