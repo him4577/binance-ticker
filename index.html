@@ -1587,11 +1587,11 @@ function cyDraw() {
   ctx.globalAlpha = 1; ctx.lineWidth = 1;
   const nowY = Y(mult), nowOn = !cyOff(last.k) && nowY >= top && nowY <= bot;
   if (nowOn) {                                              // 지금 위치: 가로 점선 + 점
-    line(0, nowY | 0, pw, nowY | 0, CY_COL[last.k], [2, 3]);
-    ctx.fillStyle = CY_COL[last.k]; ctx.beginPath(); ctx.arc(X(relNow), nowY, 3.2, 0, 6.3); ctx.fill();
+    ctx.globalAlpha = .28; line(0, nowY | 0, pw, nowY | 0, CY_COL[last.k], [1, 4]); ctx.globalAlpha = 1;   // 눈에 덜 띄게 흐린 점선
+    ctx.fillStyle = CY_COL[last.k]; ctx.beginPath(); ctx.arc(X(relNow), nowY, 2.6, 0, 6.3); ctx.fill();
   }
   ctx.restore();
-  if (nowOn) { rrect(1 - axW, (nowY | 0) - 8, -2, (nowY | 0) + 9, 3, CY_COL[last.k]); text(cyFmt(mult), -6, (nowY | 0) + 1, BGC, "right"); }
+  if (nowOn) { rrect(1 - axW, (nowY | 0) - 8, -2, (nowY | 0) + 9, 3, "#2b3139"); text(cyFmt(mult), -6, (nowY | 0) + 1, FG, "right"); }
   // 십자선: 선마다 날짜 · 종가 · 배수
   const m = cy.mouse && cy.mouse.x >= 0 ? cy.mouse : null;
   if (m) {
