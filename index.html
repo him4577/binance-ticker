@@ -110,6 +110,7 @@
     .chip { padding:3px 13px; font-size:12.5px; }
     #b-ohlc { display:none; }                /* 휴대폰: OHLC 는 항상 켜 둠 */
     #wrap { padding:0 4px 4px; min-height:200px; }
+    .clock { white-space:pre; text-align:right; font-size:11px; line-height:1.2; }
     #cy-wrap { padding:2px 14px 8px 6px; } #px-CYCLE { display:none; } .tabs { gap:18px; padding:0 14px; }
     #cyc .head { padding:8px 12px 6px 10px; gap:6px; } #cyc .tools { padding:0; gap:1px; } #cyc .ivs .btn { padding:6px 9px; }
     #cy-leg .chip { padding:5px 5px; gap:5px; font-size:12px; }
@@ -1423,7 +1424,7 @@ function frame() {
   const d = new Date();
   if (d.getSeconds() !== lastSec) {                       // 1초마다: 시계 · 남은 시간 · 새 봉
     lastSec = d.getSeconds(); dirty = true;
-    clock.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` + (IS_PHONE.matches ? "" : `   ${pad(d.getMonth() + 1)}/${pad(d.getDate())}`);   // 휴대폰은 탭 줄이 좁아 시각만
+    clock.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` + (IS_PHONE.matches ? "\n" : "   ") + `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;   // 휴대폰은 탭 줄이 좁아 시각 아래에 월/일
     for (const s of SYMS) if (latest[s] != null) charts[s].updateLive(+latest[s]);
   }
   const f = funding[cfg.sym];
