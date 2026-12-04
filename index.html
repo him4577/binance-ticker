@@ -97,6 +97,7 @@
     .ivs .btn { padding:7px 9px; font-size:13.5px; }
     .tools { flex:1 1 100%; padding:2px 2px 4px; }
     .chip { padding:3px 13px; font-size:12.5px; }
+    #b-ohlc { display:none; }                /* 휴대폰: OHLC 는 항상 켜 둠 */
     #wrap { padding:0 4px 4px; min-height:200px; }
     #wrap.vs { min-height:360px; }
     /* Past 날짜 고르기: 아래에서 올라오는 창 (차트는 그 위로 줄어들어 바뀌는 게 바로 보임) */
@@ -149,6 +150,7 @@
 <div class="head">
   <span class="ivs" id="ivs"></span>
   <span class="tools">
+    <span class="chip" id="b-log" title="가격 축을 로그(비율) 눈금으로">Log</span>
     <span class="chip" id="b-ohlc">OHLC</span>
     <span class="chip" id="b-cloud">Cloud</span>
     <span class="chip" id="b-dia">Diamond</span>
@@ -184,7 +186,7 @@ const IV_LABEL = { "1d": "1D", "3d": "3D", "1w": "1W" };
 const DAILY = ["1d", "3d", "1w"];
 const UP = "#2ebd85", DN = "#f6465d", FG = "#eaecef", DIM = "#848e9c", GRID = "#252a33", CROSS = "#848e9c", CROSS_C = "#eaecef", BGC = "#181a20", TAG = "#474d57";
 const CANDLES = 60, MIN_VIEW = 15, MAX_VIEW = 500, MAX_KEEP = 3000, OLDER_BATCH = 500, PAD_R = 14;
-const cfg = Object.assign({ sym: "BTCUSDT", interval: "1m", view: 60, ohlc: true, cloud: true, dia: true,
+const cfg = Object.assign({ sym: "BTCUSDT", interval: "1m", view: 60, ohlc: true, cloud: true, dia: true, log: false,
                             compare: false, dual: false, cmpA: "2026-11-27 23:00", cmpB: "2022-06-02 17:00" },   // 비교 기준 (내 기기 시간)
   (() => { try { return JSON.parse(localStorage.getItem("bticker") || "{}"); } catch (e) { return {}; } })());
 if (!INTERVALS[cfg.interval]) cfg.interval = "1m";
@@ -686,6 +688,19 @@ function rect(x1, y1, x2, y2, col) { ctx.fillStyle = col; ctx.fillRect(x1, y1, x
 // 세로 배율: 오른쪽 가격 칸을 위아래로 끌면 바뀜 (1 = 자동, 클수록 납작, 작을수록 길쭉) · 더블클릭/두 번 톡이면 1로
 //  세로 배율을 바꾼 뒤에는 차트를 끌면 위아래로도 움직임 (yo = 가운데 가격을 옮긴 비율)
 const yz = { main: 1, cmp: 1 }, yo = { main: 0, cmp: 0 }, ymap = {};
+// 가격 축: 보통(같은 금액 = 같은 간격) / 로그(같은 비율 = 같은 간격). Log 버튼으로 바꿈
+const yLog = (lo, hi) => cfg.log && lo > 0 && hi > lo;
+const yFrac = (p, lo, hi) => yLog(lo, hi) ? (p > 0 ? Math.log(p / lo) / Math.log(hi / lo) : -1) : (p - lo) / ((hi - lo) || 1);   // 아래 0 ~ 위 1
+const yAt = (f, lo, hi) => yLog(lo, hi) ? lo * Math.pow(hi / lo, f) : lo + (hi - lo) * f;
+const IS_PHONE = matchMedia("(max-width: 640px), (pointer: coarse)");   // 휴대폰: OHLC 버튼 없이 항상 표시
+const ohlcOn = () => cfg.ohlc || IS_PHONE.matches;
+// 다이아가 차트 위·아래 끝에서 잘리지 않게: 다이아를 켠 봉에서는 가격 범위를 위아래로 16px 만큼 넓힘
+function yPad(lo, hi, h) {
+  const m = cfg.dia && DIA_RULES[cfg.interval] ? 16 : 0; if (!m || !(hi > lo) || h <= 4 * m) return [lo, hi];
+  const f = m / (h - 2 * m);
+  if (cfg.log && lo > 0) { const r = Math.pow(hi / lo, f); return [lo / r, hi * r]; }
+  const d = (hi - lo) * f; return [Math.max(lo - d, lo * 0.5), hi + d];   // (아래로는 최저가의 절반까지만: 눈금이 0 아래로 내려가지 않게)
+}
 function yScaled(lo, hi, which) {
   const z = yz[which]; if (z === 1) return [lo, hi];
   const m0 = (hi + lo) / 2, half = Math.max((hi - lo) / 2, m0 * 1e-5) * z, mid = m0 * (1 + yo[which]);
@@ -720,12 +735,12 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   const right = 70, top = 24, pw = W - right, bot = H - 20 - volH, vBot = H - 20;
   const rng = vis.length ? vis : ch.candles.slice(-1);
   let hi = -Infinity, lo = Infinity; for (const k of rng) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
-  [lo, hi] = yScaled(lo, hi, which);
+  [lo, hi] = yPad(lo, hi, bot - top); [lo, hi] = yScaled(lo, hi, which);
   if (ymap[which]) ymap[which].h = bot - top;
-  const span = (hi - lo) || 1, y = p => bot - (p - lo) / span * (bot - top);
+  const span = (hi - lo) || 1, y = p => bot - yFrac(p, lo, hi) * (bot - top);
   const step = (pw - PAD_R) / view, body = Math.max(1, step * 0.6), slot0 = view - emptyR - vis.length;
   if (which === "main") map = { lo, span, top, bot, pw, step, slot0, vis, t0 };
-  for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = lo + span * fr; line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
+  for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = yAt(fr, lo, hi); line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
   const vs = vSlots(t0, view, ms, pw);
   for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, vBot + 4, GRID); }
   // 구름대
@@ -837,13 +852,13 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     let [mx, my] = mouse; mx = Math.min(Math.max(mx, 0), pw); my = Math.min(Math.max(my, top), bot);
     const k = Math.min(Math.floor(mx / step), view - 1), i = k - slot0, cx = k * step + step / 2;
     const hover = i >= 0 && i < vis.length ? vis[i] : null;
-    if (hover && cfg.ohlc) {
+    if (hover && ohlcOn()) {
       const [, o, h, l, c] = hover; rect(0, 0, pw, 19, BGC);
       text(`O ${fmt(o)}   H ${fmt(h)}   L ${fmt(l)}   C ${fmt(c)}`, 4, 9, c >= o ? UP : DN);
     }
     line(Math.round(cx), 0, Math.round(cx), H, CROSS, [1, 2]); line(0, my, W, my, CROSS, [1, 2]);
     line(cx - 5, my, cx + 6, my, CROSS_C); line(Math.round(cx), my - 5, Math.round(cx), my + 6, CROSS_C);
-    const price = lo + (bot - my) / (bot - top) * span;
+    const price = yAt((bot - my) / (bot - top), lo, hi);
     rect(pw + 1, my - 8, W, my + 8, TAG); text(fmt(price), pw + 5, my, FG);
     const pct = (price / ch.candles[n - 1][4] - 1) * 100, py2 = my + 24 <= H - 16 ? my + 16 : my - 16;
     rect(pw + 1, py2 - 8, W, py2 + 8, "#2b3139"); text(`${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`, pw + 5, py2, pct > 0 ? UP : pct < 0 ? DN : FG);
@@ -968,9 +983,9 @@ function drawCompare() {
   const have = cs.filter(Boolean);
   if (!have.length) { text(Date.now() < restUntil ? "요청이 많아 잠시 쉬는 중…" : cmp.fetching ? "불러오는 중…" : "이 구간 데이터가 없어요", W2 / 2, H2 / 2, DIM, "center"); return; }
   let hi = -Infinity, lo = Infinity; for (const k of have) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
-  [lo, hi] = yScaled(lo, hi, "cmp"); if (ymap.cmp) ymap.cmp.h = bot - top;
-  const span = (hi - lo) || 1, y = p => bot - (p - lo) / span * (bot - top), body = Math.max(1, step * 0.6);
-  for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = lo + span * fr; line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
+  [lo, hi] = yPad(lo, hi, bot - top); [lo, hi] = yScaled(lo, hi, "cmp"); if (ymap.cmp) ymap.cmp.h = bot - top;
+  const span = (hi - lo) || 1, y = p => bot - yFrac(p, lo, hi) * (bot - top), body = Math.max(1, step * 0.6);
+  for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = yAt(fr, lo, hi); line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
   const vs = vSlots(t0, view, ms, pw);
   for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, bot + 4, GRID); }
   if (cfg.cloud) {                                       // 과거 구간의 구름대
@@ -1025,11 +1040,11 @@ function drawCompare() {
   if (mouseOn === "cmp") {
     const my = Math.min(Math.max(mouse[1], top), bot);
     line(0, my, W2, my, CROSS, [1, 2]); line(cx - 5, my, cx + 6, my, CROSS_C); line(cx, my - 5, cx, my + 6, CROSS_C);
-    const price = lo + (bot - my) / (bot - top) * span;
+    const price = yAt((bot - my) / (bot - top), lo, hi);
     rect(pw + 1, my - 8, W2, my + 8, TAG); text(fmt(price), pw + 5, my, FG);
   }
   const hover = cs[k];
-  if (hover && cfg.ohlc) {
+  if (hover && ohlcOn()) {
     const [, o, h, l, c] = hover; rect(0, 0, pw, 19, BGC);
     text(`O ${fmt(o)}   H ${fmt(h)}   L ${fmt(l)}   C ${fmt(c)}`, 4, 9, c >= o ? UP : DN);
   }
@@ -1140,6 +1155,7 @@ function paintButtons() {
   document.getElementById("b-dia").classList.toggle("on", cfg.dia);
   document.getElementById("b-vs").classList.toggle("on", cfg.compare);
   document.getElementById("b-dual").classList.toggle("on", cfg.dual);
+  document.getElementById("b-log").classList.toggle("on", cfg.log);
   wrapEl.classList.toggle("vs", cfg.compare || cfg.dual);
   document.getElementById("title").textContent = cfg.sym;
   document.getElementById("s-base").textContent = cfg.sym.replace("USDT", "");
@@ -1148,6 +1164,7 @@ function paintButtons() {
 }
 const toggle = k => () => { cfg[k] = !cfg[k]; save(); paintButtons(); };
 document.getElementById("b-ohlc").onclick = toggle("ohlc");
+document.getElementById("b-log").onclick = () => { cfg.log = !cfg.log; save(); paintButtons(); dirty = true; };
 document.getElementById("b-cloud").onclick = toggle("cloud");
 document.getElementById("b-dia").onclick = toggle("dia");
 const setSym = s => { cfg.sym = s; save(); paintButtons(); };
