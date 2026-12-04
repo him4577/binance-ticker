@@ -451,7 +451,7 @@ const DIA_RULES = {
           { side: "high", conds: [["bbzC50", ">", 3.094], ["wr14", ">", 89.613]], cls: [["mag", "S", []]] }],
 };
 DIA_RULES["3m"] = DIA_RULES["5m"];
-const DIA_COLOR = { blue: "#0070f8", lime: "#48f800", mag: "#f800d0" }, DIA_SIZE = { S: 3.2, L: 5.5 }, DIA_WARM = 60;
+const DIA_COLOR = { blue: "#0070f8", lime: "#48f800", mag: "#f800d0" }, DIA_SIZE = { S: 3.2, L: 5.5 }, DIA_WARM = 60, DIA_PAST_WARM = 600;
 function diaState(rules) {
   const st = { ema: {}, rsi: {}, atr: {}, pc: null };
   for (const r of rules) for (const [name] of r.conds.concat(...r.cls.map(c => c[2]))) {
@@ -869,8 +869,10 @@ function drawCompare() {
   const { pw, step, t0 } = map, view = cfg.view, top = 24, bot = H2 - 20, key = ch.sym + "|" + iv, st = cmpStore(key);
   const times = [], cs = [];
   for (let i = 0; i < view; i++) { const T = B + (t0 + i * ms - A); times.push(T); cs.push(findCandle(st, T, ms)); }
+  const showDia = cfg.dia && !!DIA_RULES[iv];
   if (!cmp.fetching && Date.now() >= cmp.retryAt) {
-    const now = Date.now(), miss = times.filter((T, i) => !cs[i] && T <= now && !st.spans.some(([s, e]) => s <= T && T <= e));
+    const now = Date.now(), need = showDia ? [times[0] - DIA_PAST_WARM * ms, ...times] : times;   // 다이아: 지표가 자리 잡도록 화면 앞의 봉도
+    const miss = need.filter(T => !findCandle(st, T, ms) && T <= now && !st.spans.some(([s, e]) => s <= T && T <= e));
     if (miss.length) cmpFetch(key, Math.min(...miss), Math.max(...miss));
   }
   const have = cs.filter(Boolean);
@@ -905,6 +907,18 @@ function drawCompare() {
     const y1 = Math.min(y(o), y(c)), y2 = Math.max(y(o), y(c));
     rect(cx - body / 2, y1, cx + body / 2, Math.max(y2, y1 + 1), col);
   });
+  if (showDia) {                                         // 과거 구간의 다이아 (지금 차트와 같은 규칙)
+    const first = have[0][0], last = have[have.length - 1][0], from = first - DIA_PAST_WARM * ms;
+    const seq = st.keys.filter(t => t >= from && t <= last).map(t => st.rows.get(t));
+    const dk = [key, seq[0][0], last, seq.length].join();
+    if (dk !== cmp.diaKey) { cmp.dia = calcDiamonds(seq.concat([seq[seq.length - 1]]), iv)[0]; cmp.diaKey = dk; }   // (맨 끝 봉까지 판단하도록 한 칸 덧붙임)
+    cs.forEach((k, i) => {
+      const hit = k && cmp.dia.get(k[0]); if (!hit) return;
+      const kind = hit[0], cx = i * step + step / 2, s = DIA_SIZE[hit[1]];
+      let cy = kind !== "mag" ? y(k[3]) + s + 4 : y(k[2]) - s - 4; cy = Math.min(Math.max(cy, top), bot + 6);
+      ctx.fillStyle = DIA_COLOR[kind]; ctx.beginPath(); ctx.moveTo(cx, cy - s); ctx.lineTo(cx + s, cy); ctx.lineTo(cx, cy + s); ctx.lineTo(cx - s, cy); ctx.fill();
+    });
+  }
   ctx.restore();
   // 기준 시각 B (노란 점선) · '지금'에 해당하는 시각 (회색 점선)
   for (const [T, col] of [[B, CMP_LINE], [B + (Date.now() - A), NOW_LINE]]) {
