@@ -72,7 +72,7 @@
   .ed.on { display:grid; grid-template-columns:auto auto; gap:6px 8px; align-items:center; }
   .ed input { font:inherit; font-size:13px; width:150px; background:#2b3139; color:var(--fg); border:1px solid #474d57; border-radius:4px; padding:4px 6px; outline:none; }
   .ed input:focus { border-color:var(--dim); } .ed input.bad { border-color:var(--dn); }
-  .ed .grip, .ed .nudge, .ed .now, .edbg { display:none; }
+  .ed .grip, .ed .nudge, .edbg { display:none; }
   .ed .row { display:contents; }
   .ed .hint { grid-column:1 / 3; color:var(--dim); font-size:11px; }
   .ed .hint.bad { color:var(--dn); }
@@ -101,10 +101,9 @@
     .ed .row { display:flex; align-items:center; gap:8px; margin-top:3px; }
     .ed .lb { color:var(--dim); font-size:13px; flex:0 0 58px; }
     .ed input { font-size:16px; flex:1 1 auto; min-width:0; width:auto; min-height:44px; box-sizing:border-box; padding:8px 10px; border-radius:8px; border:1px solid #2b3139; background:transparent; color-scheme:dark; -webkit-appearance:none; appearance:none; }
-    .ed .now { display:block; flex:none; color:var(--fg); font-size:13.5px; font-weight:500; cursor:pointer; padding:12px 10px; border-radius:8px; background:var(--chip); }
     /* 날짜를 한 번에 앞뒤로 옮기는 버튼 (누르는 즉시 차트에 반영) */
-    .ed .nudge { display:grid; grid-template-columns:repeat(6, 1fr); gap:6px; }
-    .ed .nudge span { cursor:pointer; user-select:none; text-align:center; padding:8px 0; border-radius:8px; border:1px solid #2b3139; font-size:13.5px; font-weight:500; font-variant-numeric:tabular-nums; }
+    .ed .nudge { display:flex; gap:4px; }
+    .ed .nudge span { cursor:pointer; user-select:none; text-align:center; padding:7px 0; flex:0 0 38px; border-radius:6px; border:1px solid #2b3139; font-size:12.5px; font-weight:500; font-variant-numeric:tabular-nums; }
     .ed .nudge span:active { background:var(--chip); }
     .ed .hint { display:none; } .ed .hint.bad { display:block; }
     .ed .btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px; }
@@ -157,10 +156,10 @@
     <canvas id="cv2"></canvas>
     <div class="ed" id="ced">
       <span class="grip"></span>
-      <span class="row"><span class="lb">Now (A)</span><input id="ced-a" inputmode="numeric" autocomplete="off"><span class="now" id="ced-now">Now</span></span>
-      <span class="nudge" data-f="a"><span data-d="-1440">−1D</span><span data-d="-240">−4H</span><span data-d="-60">−1H</span><span data-d="60">+1H</span><span data-d="240">+4H</span><span data-d="1440">+1D</span></span>
+      <span class="row"><span class="lb">Now (A)</span><input id="ced-a" inputmode="numeric" autocomplete="off"></span>
+      <span class="nudge" data-f="a"><span data-d="-1440">−1D</span><span data-d="-240">−4H</span><span data-d="-60">−1H</span><span data-d="-15">−15m</span><span data-d="15">+15m</span><span data-d="60">+1H</span><span data-d="240">+4H</span><span data-d="1440">+1D</span></span>
       <span class="row"><span class="lb">Past (B)</span><input id="ced-b" inputmode="numeric" autocomplete="off"></span>
-      <span class="nudge" data-f="b"><span data-d="-1440">−1D</span><span data-d="-240">−4H</span><span data-d="-60">−1H</span><span data-d="60">+1H</span><span data-d="240">+4H</span><span data-d="1440">+1D</span></span>
+      <span class="nudge" data-f="b"><span data-d="-1440">−1D</span><span data-d="-240">−4H</span><span data-d="-60">−1H</span><span data-d="-15">−15m</span><span data-d="15">+15m</span><span data-d="60">+1H</span><span data-d="240">+4H</span><span data-d="1440">+1D</span></span>
       <span class="hint" id="ced-hint">YYYY-MM-DD HH:MM (내 기기 시간)</span>
       <span class="btns"><span class="b" id="ced-cancel">Cancel</span><span class="b ok" id="ced-apply">Apply</span></span>
     </div>
@@ -179,10 +178,10 @@ const DAILY = ["1d", "3d", "1w"];
 const UP = "#2ebd85", DN = "#f6465d", FG = "#eaecef", DIM = "#848e9c", GRID = "#252a33", CROSS = "#848e9c", CROSS_C = "#eaecef", BGC = "#181a20", TAG = "#474d57";
 const CANDLES = 60, MIN_VIEW = 15, MAX_VIEW = 500, MAX_KEEP = 3000, OLDER_BATCH = 500, PAD_R = 14;
 const cfg = Object.assign({ sym: "BTCUSDT", interval: "1m", view: 60, ohlc: true, cloud: true, dia: true,
-                            compare: false, dual: false, cmpA: "2026-11-15 10:00", cmpB: "2022-05-12 16:00" },   // 비교 기준 (내 기기 시간)
+                            compare: false, dual: false, cmpA: "2026-11-27 23:00", cmpB: "2022-06-02 17:00" },   // 비교 기준 (내 기기 시간)
   (() => { try { return JSON.parse(localStorage.getItem("bticker") || "{}"); } catch (e) { return {}; } })());
 if (!INTERVALS[cfg.interval]) cfg.interval = "1m";
-const CMP_DEFAULT = { ver: 2, a: "2026-11-27 23:30", b: "2022-06-07 09:15" };   // 데스크톱 앱 VS 기준과 같게 (2026-11-30)
+const CMP_DEFAULT = { ver: 3, a: "2026-11-27 23:00", b: "2022-06-02 17:00" };   // 데스크톱 앱 Past 기준과 같게 (2026-12-04)
 if (cfg.cmpVer !== CMP_DEFAULT.ver) { cfg.cmpA = CMP_DEFAULT.a; cfg.cmpB = CMP_DEFAULT.b; cfg.cmpVer = CMP_DEFAULT.ver; }   // 이미 저장된 휴대폰도 한 번 새 기준으로
 const save = () => { try { localStorage.setItem("bticker", JSON.stringify(cfg)); } catch (e) {} };
 
@@ -1067,7 +1066,7 @@ for (const el of document.querySelectorAll(".coin")) el.onclick = () => setSym(e
 
 // VS: 위 = 지금 차트, 아래 = 과거 같은 흐름 비교
 const TOUCH = matchMedia("(pointer: coarse)").matches;
-const toField = v => TOUCH ? v.replace(" ", "T") : v;
+const toField = v => v;                                   // (날짜 칸은 휴대폰도 글자 칸: 24시간 표기, 오전·오후 없음)
 const ced = document.getElementById("ced"), cedA = document.getElementById("ced-a"), cedB = document.getElementById("ced-b"), cedHint = document.getElementById("ced-hint");
 const PHONE = matchMedia("(max-width: 640px), (pointer: coarse)");
 function fitEditor(on) {                                  // 휴대폰: 날짜 창이 열려 있는 동안 차트를 그 위로 줄여서 다 보이게
@@ -1091,9 +1090,8 @@ document.getElementById("cclose").onclick = () => cfg.dual ? setDual(false) : se
 document.getElementById("ctitle").onclick = () => {        // 제목(날짜) 클릭 = 기준 날짜 바꾸기 (같이 보기에서는 위·아래 코인 바꾸기)
   if (cfg.dual) { setSym(other().sym); return; }
   if (ced.classList.contains("on")) { closeEditor(); return; }
-  cedA.type = cedB.type = TOUCH ? "datetime-local" : "text";   // 터치: 숫자판 대신 날짜·시간 고르기
   cedA.value = toField(cfg.cmpA); cedB.value = toField(cfg.cmpB); cedA.classList.remove("bad"); cedB.classList.remove("bad");
-  cedHint.textContent = TOUCH ? "날짜 칸을 눌러 날짜·시간을 고르세요 (내 기기 시간)" : "YYYY-MM-DD HH:MM (내 기기 시간)"; cedHint.classList.remove("bad");
+  cedHint.textContent = "YYYY-MM-DD HH:MM (내 기기 시간)"; cedHint.classList.remove("bad");
   cedBackup = [cfg.cmpA, cfg.cmpB];
   ced.classList.add("on"); fitEditor(true); if (!TOUCH) { cedA.focus(); cedA.select(); }
 };
@@ -1118,7 +1116,6 @@ for (const row of ced.querySelectorAll(".nudge")) row.onclick = e => {
   const el = row.dataset.f === "a" ? cedA : cedB, v = normalizeDate(el.value); if (!v) return;
   el.value = toField(fmtLocal(parseLocal(v) + d * 60e3)); liveApply();
 };
-document.getElementById("ced-now").onclick = () => { cedA.value = toField(fmtLocal(Math.floor(Date.now() / 60e3) * 60e3)); liveApply(); };
 cedA.addEventListener("change", liveApply); cedB.addEventListener("change", liveApply);
 let cedBackup = null;
 ced.addEventListener("keydown", e => { if (e.key === "Enter") applyEditor(); else if (e.key === "Escape") closeEditor(); });
