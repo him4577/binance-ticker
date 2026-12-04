@@ -109,8 +109,9 @@
     .chip { padding:3px 13px; font-size:12.5px; }
     #b-ohlc { display:none; }                /* 휴대폰: OHLC 는 항상 켜 둠 */
     #wrap { padding:0 4px 4px; min-height:200px; }
-    #cy-wrap { padding:0 4px 4px; } #px-CYCLE { display:none; } .tabs { gap:12px; padding:0 12px; }
-    #cy-leg .chip { padding:4px 9px; }
+    #cy-wrap { padding:2px 14px 8px 6px; } #px-CYCLE { display:none; } .tabs { gap:18px; padding:0 14px; }
+    #cyc .head { padding:8px 10px 6px; gap:6px; }
+    #cy-leg .chip { padding:5px 9px; }
     #wrap.vs { min-height:360px; }
     /* Past 날짜 고르기: 아래에서 올라오는 창 (차트는 그 위로 줄어들어 바뀌는 게 바로 보임) */
     .ed { position:fixed; left:0; right:0; bottom:0; top:auto; z-index:41; background:#1e2329; border:0; border-radius:16px 16px 0 0;
@@ -1417,7 +1418,7 @@ function frame() {
   const d = new Date();
   if (d.getSeconds() !== lastSec) {                       // 1초마다: 시계 · 남은 시간 · 새 봉
     lastSec = d.getSeconds(); dirty = true;
-    clock.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}   ${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
+    clock.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` + (IS_PHONE.matches ? "" : `   ${pad(d.getMonth() + 1)}/${pad(d.getDate())}`);   // 휴대폰은 탭 줄이 좁아 시각만
     for (const s of SYMS) if (latest[s] != null) charts[s].updateLive(+latest[s]);
   }
   const f = funding[cfg.sym];
