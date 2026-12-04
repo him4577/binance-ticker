@@ -170,8 +170,8 @@
     <span class="chip" id="b-ohlc">OHLC</span>
     <span class="chip" id="b-cloud">Cloud</span>
     <span class="chip" id="b-dia">Diamond</span>
-    <span class="chip vs" id="b-vs" title="과거 같은 흐름과 비교">Past</span>
     <span class="chip" id="b-dual" title="BTC·ETH 같이 보기">BE</span>
+    <span class="chip vs" id="b-vs" title="과거 같은 흐름과 비교">PAST</span>
   </span>
 </div>
 <div id="wrap">
@@ -1070,7 +1070,7 @@ function drawCompare() {
   const ch = cur(), iv = cfg.interval, ms = INTERVALS[iv], A = parseLocal(cfg.cmpA), B = parseLocal(cfg.cmpB);
   const narrow = innerWidth < 520, t = ch.sym + "|" + cfg.cmpB + "|" + cfg.cmpA + "|" + narrow;
   const esc = v => { v = String(v).replace(/[<>&]/g, ""); return narrow ? v.replace(/^20(\d\d)-(\d\d)-(\d\d)/, "$1.$2.$3") : v; };   // 좁은 화면: 22.05.26 21:00
-  if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${ch.sym}</b><span class="tag">Past</span><span class="v">${esc(cfg.cmpB)}</span><span class="l">Now</span><span class="v">${esc(cfg.cmpA)}</span>`; }
+  if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${ch.sym}</b><span class="tag">PAST</span><span class="v">${esc(cfg.cmpB)}</span><span class="l">Now</span><span class="v">${esc(cfg.cmpA)}</span>`; }
   if (!map) return;
   const { pw, step, t0, dx } = map, view = map.view, top = 24, bot = H2 - 20, key = ch.sym + "|" + iv, st = cmpStore(key);
   const times = [], cs = [];
