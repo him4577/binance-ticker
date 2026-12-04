@@ -6,7 +6,7 @@
 <title>Binance Ticker</title>
 <!-- 휴대폰 홈 화면에 추가하면 주소창 없이 앱처럼 열림 -->
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png?v=6">
+<link rel="apple-touch-icon" href="icon-180.png?v=7">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
@@ -204,30 +204,30 @@ async function fetchKlines(sym, iv, limit, end, start) {
 }
 // [s, e] 구간의 봉 (시간순). 선물 기록이 없는 앞 구간은 현물 봉으로 채움
 const SPOT_REST = "https://data-api.binance.vision/api/v3/klines";
-async function fetchRange(sym, iv, s, e, pause = 0) {     // (한 번에 1000개씩: 요청 한도를 덜 씀)
-  const ms = INTERVALS[iv]; let rows = [], cur = s;
-  while (cur <= e) {
-    const got = await fetchKlines(sym, iv, 1000, e, cur);
-    if (!got.length) break;
-    rows = rows.concat(got); cur = got[got.length - 1][0] + ms;
-    if (got.length < 1000) break;
-    if (pause) await sleep(pause);
+let netBusy = 0; const netWait = [];                    // 동시에 8개까지만 요청
+async function limited(fn) {
+  if (netBusy >= 8) await new Promise(r => netWait.push(r));
+  netBusy++;
+  try { return await fn(); } finally { netBusy--; const n = netWait.shift(); if (n) n(); }
+}
+async function fetchWin(sym, iv, ws, we) {               // 한 구간(최대 1000봉). 선물 기록이 없는 앞부분은 현물로
+  const ms = INTERVALS[iv];
+  let got = await fetchKlines(sym, iv, 1000, we, ws);
+  const first = got.length ? got[0][0] : we + 1;
+  if (first >= ws + ms) {
+    const r = await fetch(`${SPOT_REST}?symbol=${sym}&interval=${iv}&limit=1000&startTime=${ws}&endTime=${first - 1}`);
+    if (!r.ok) throw new Error("http " + r.status);
+    got = (await r.json()).map(k => [+k[0], +k[1], +k[2], +k[3], +k[4], +k[5]]).concat(got);
   }
-  const first = rows.length ? rows[0][0] : e + ms;
-  if (first > s + ms) {
-    let pre = []; cur = s;
-    while (cur < first) {
-      const r = await fetch(`${SPOT_REST}?symbol=${sym}&interval=${iv}&limit=1000&startTime=${cur}&endTime=${first - 1}`);
-      if (!r.ok) throw new Error("http " + r.status);
-      const got = (await r.json()).map(k => [+k[0], +k[1], +k[2], +k[3], +k[4], +k[5]]);
-      if (!got.length) break;
-      pre = pre.concat(got); cur = got[got.length - 1][0] + ms;
-      if (got.length < 1000) break;
-      if (pause) await sleep(pause);
-    }
-    rows = pre.concat(rows);
-  }
-  return rows;
+  return got;
+}
+async function fetchRange(sym, iv, s, e) {                // 1000봉씩 나눠 여러 개를 동시에 받음 (구간을 미리 알아서 가능)
+  const ms = INTERVALS[iv], wins = [];
+  if (iv !== "3d" && iv !== "1w") s -= s % ms;
+  for (let w = s; w <= e; w += 1000 * ms) wins.push([w, Math.min(w + 1000 * ms - 1, e)]);
+  const parts = await Promise.all(wins.map(([ws, we]) => limited(() => fetchWin(sym, iv, ws, we))));
+  const out = new Map(); for (const p of parts) for (const r of p) out.set(r[0], r);
+  return [...out.keys()].sort((x, y) => x - y).map(t => out.get(t));
 }
 async function fetchMany(sym, tf, total, pause = 0) {
   const out = new Map(); let end = null;
@@ -370,13 +370,13 @@ class CloudData {
     try {
       if (!this.hist) {
         const k = {};
-        for (const tf in BASE_COUNT) k[tf] = await fetchMany(this.sym, tf, BASE_COUNT[tf]);
+        await Promise.all(Object.keys(BASE_COUNT).map(async tf => { k[tf] = await fetchMany(this.sym, tf, BASE_COUNT[tf]); }));   // 봉 종류별로 동시에
         this.compute(k); this.fetched = Date.now(); redrawAll();
         const hist = {};
-        for (const tf in HIST_COUNT) {
-          const rows = HIST_COUNT[tf] > BASE_COUNT[tf] ? await fetchMany(this.sym, tf, HIST_COUNT[tf], 250) : k[tf];
+        await Promise.all(Object.keys(HIST_COUNT).map(async tf => {
+          const rows = HIST_COUNT[tf] > BASE_COUNT[tf] ? await fetchMany(this.sym, tf, HIST_COUNT[tf], 100) : k[tf];
           hist[tf] = new Map(rows.map(r => [r[0], r]));
-        }
+        }));
         this.hist = hist;
       } else {
         for (const tf in HIST_COUNT) for (const r of await fetchKlines(this.sym, tf, 1500)) this.hist[tf].set(r[0], r);
@@ -814,14 +814,14 @@ async function pastNeed(p, lo, hi) {
   const now = Date.now(); hi = Math.min(hi, now);
   if (hi <= lo || p.busy || now < p.retryAt) return;
   if (p.rng && p.rng[0] <= lo && hi <= p.rng[1]) return;
-  const pad = Math.max(Math.min(hi - lo, 30 * 864e5), 2 * 864e5), fs = lo - pad, fe = Math.min(hi + pad, now);
+  const pad = Math.max(Math.min(hi - lo, 3 * 864e5), 864e5), fs = lo - pad, fe = Math.min(hi + pad, now);
   p.busy = true;
   try {
     const k = {};
-    for (const tf of Object.keys(BASE_MS)) {             // 하나씩 천천히 (요청 한도)
+    await Promise.all(Object.keys(BASE_MS).map(async tf => {   // 다섯 가지 봉을 한꺼번에
       const ms = BASE_MS[tf], total = PAST_WARM[tf] + Math.min(Math.floor((fe - fs) / ms) + 1, PAST_EXTRA[tf]);
-      k[tf] = await fetchRange(p.cd.sym, tf, fe - total * ms, fe, 120);
-    }
+      k[tf] = await fetchRange(p.cd.sym, tf, fe - total * ms, fe);
+    }));
     p.cd.compute(k); p.rng = [fs, fe];
   } catch (e) { p.retryAt = Date.now() + 5000; }
   p.busy = false; dirty = true;
