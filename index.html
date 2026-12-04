@@ -11,72 +11,88 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Ticker">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#181a20">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
 <style>
   @font-face { font-family: "PretendardL"; src: url("fonts/Pretendard-Light.otf"); font-weight: 300; }
   @font-face { font-family: "PretendardL"; src: url("fonts/Pretendard-Regular.otf"); font-weight: 400; }
-  :root { --bg:#000; --fg:#bbb; --up:#2ecc71; --dn:#ff5c5c; --dim:#666; --line:#1f1f1f; }
+  /* 바이낸스 앱 느낌의 색·글자 (2026-12-04): 남색 바탕, 밝은 글자, 굵은 숫자 */
+  :root { --bg:#181a20; --fg:#eaecef; --up:#2ebd85; --dn:#f6465d; --dim:#848e9c; --line:#2b3139; --yl:#f0b90b; --chip:#2b3139; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); }
-  body { font: 300 13px "Pretendard", "PretendardL", "Malgun Gothic", sans-serif; display:flex; flex-direction:column; }
-  .bar { display:flex; align-items:center; gap:18px; padding:8px 14px; border-bottom:1px solid var(--line); white-space:nowrap; flex-wrap:wrap; }
-  .coin { cursor:pointer; display:flex; gap:6px; align-items:baseline; padding:2px 6px; border-radius:4px; }
-  .coin:hover { background:#111; }
-  .coin .sym { color:var(--dim); font-size:12px; }
-  .coin.on .sym { color:var(--fg); }
-  .px { font-size:18px; font-variant-numeric:tabular-nums; min-width:96px; display:inline-block; }
-  .up { color:var(--up); } .dn { color:var(--dn); }
-  .clock { color:var(--dim); font-variant-numeric:tabular-nums; margin-left:auto; }
-  .head { display:flex; align-items:center; gap:10px; padding:6px 14px 2px; white-space:nowrap; flex-wrap:wrap; font-size:12px; }
-  .head .btn { cursor:pointer; color:var(--dim); user-select:none; }
-  .head .btn:hover { color:#ddd; }
-  .head .btn.on { color:var(--fg); }
-  .head .title { color:var(--dim); cursor:pointer; }
-  .head .title:hover { color:var(--fg); }
-  .ivs { display:flex; gap:8px; margin-left:auto; }
+  body { font: 400 13px "Pretendard", "PretendardL", "Malgun Gothic", sans-serif; display:flex; flex-direction:column; -webkit-font-smoothing:antialiased; }
+  .up { color:var(--up); } .dn { color:var(--dn); } .k { color:var(--dim); }
+  /* 맨 위: 코인 탭 (고른 코인 아래 노란 줄) */
+  .tabs { display:flex; align-items:stretch; gap:22px; padding:0 16px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  .coin { cursor:pointer; display:flex; gap:7px; align-items:baseline; padding:11px 0 8px; border-bottom:3px solid transparent; margin-bottom:-1px; color:var(--dim); }
+  .coin .sym { font-size:15px; font-weight:600; }
+  .coin.on { border-bottom-color:var(--yl); } .coin.on .sym { color:var(--fg); }
+  .px { font-size:13px; font-weight:500; font-variant-numeric:tabular-nums; min-width:62px; display:inline-block; }
+  .clock { color:var(--dim); font-variant-numeric:tabular-nums; margin-left:auto; align-self:center; font-size:12px; }
+  /* 큰 현재가 + 24시간 통계 */
+  .stat { display:flex; gap:16px; padding:10px 16px; border-bottom:1px solid var(--line); align-items:flex-start; }
+  .stat .l { flex:1 1 auto; min-width:0; }
+  .stat .name { font-size:16px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+  .stat .tag { font-size:11px; font-weight:500; background:var(--chip); border-radius:3px; padding:1px 5px; }
+  .stat .sw { color:var(--dim); font-size:11px; font-weight:400; }
+  .big { font-size:30px; font-weight:700; line-height:1.15; font-variant-numeric:tabular-nums; margin-top:2px; letter-spacing:-.3px; }
+  .sub { font-size:12.5px; display:flex; gap:6px; margin-top:3px; font-variant-numeric:tabular-nums; font-weight:500; flex-wrap:wrap; }
+  .stat .r { display:grid; grid-template-columns:auto auto; gap:6px 14px; font-size:12px; font-variant-numeric:tabular-nums; padding-top:4px; white-space:nowrap; }
+  .stat .r span:nth-child(even) { text-align:right; font-weight:500; }
+  /* 봉 고르기 + 표시 켜고 끄기 */
+  .head { display:flex; align-items:center; gap:6px 14px; padding:6px 12px; flex-wrap:wrap; font-size:13px; white-space:nowrap; }
+  .ivs { display:flex; gap:2px; overflow-x:auto; scrollbar-width:none; flex:1 1 auto; min-width:0; }
+  .ivs::-webkit-scrollbar { display:none; }
+  .ivs .btn { cursor:pointer; color:var(--dim); padding:5px 8px; border-radius:4px; font-weight:500; user-select:none; flex:0 0 auto; }
+  .ivs .btn:hover { color:var(--fg); }
+  .ivs .btn.on { color:var(--fg); background:var(--chip); font-weight:700; }
+  .tools { display:flex; gap:6px; }
+  .chip { cursor:pointer; user-select:none; padding:4px 10px; border-radius:13px; border:1px solid var(--line); color:var(--dim); font-size:12px; font-weight:500; }
+  .chip.on { color:var(--fg); background:var(--chip); border-color:var(--chip); }
+  .chip.vs.on { color:var(--yl); }
   #wrap { flex:1; position:relative; min-height:260px; padding:0 8px 8px; display:flex; flex-direction:column; }
   canvas { display:block; width:100%; flex:1 1 0; min-height:0; cursor:none; touch-action:none; -webkit-user-select:none; user-select:none; }
   canvas.drag { cursor:grabbing; }
-  /* VS 비교 차트 (아래 칸) */
-  .head .btn.vs.on { color:#F0B90B; }
+  /* VS 비교 차트 · 같이 보기 (아래 칸) */
   #cmp { display:none; flex:1 1 0; min-height:0; flex-direction:column; position:relative; border-top:1px solid var(--line); margin-top:4px; }
   #wrap.vs { min-height:420px; }
   #wrap.vs #cmp { display:flex; }
-  .chead { display:flex; align-items:center; gap:8px; padding:4px 2px 2px; font-size:12px; white-space:nowrap; }
-  .chead .ct { color:#F0B90B; cursor:pointer; overflow:hidden; text-overflow:ellipsis; }
+  .chead { display:flex; align-items:center; gap:8px; padding:6px 4px 2px; font-size:13px; font-weight:600; white-space:nowrap; }
+  .chead .ct { color:var(--yl); cursor:pointer; overflow:hidden; text-overflow:ellipsis; }
   .chead .ct:hover { color:#ffd54a; }
-  .chead .x { margin-left:auto; color:var(--dim); cursor:pointer; padding:2px 6px; }
-  .chead .x:hover { color:#ddd; }
-  .ed { display:none; position:absolute; top:24px; left:2px; z-index:5; background:#141414; border:1px solid #333; border-radius:6px; padding:10px 12px; font-size:12px; }
+  .chead .x { margin-left:auto; color:var(--dim); cursor:pointer; padding:2px 6px; font-weight:400; }
+  .chead .x:hover { color:var(--fg); }
+  .ed { display:none; position:absolute; top:28px; left:2px; z-index:5; background:#1e2329; border:1px solid #474d57; border-radius:8px; padding:10px 12px; font-size:12px; }
   .ed.on { display:grid; grid-template-columns:auto auto; gap:6px 8px; align-items:center; }
-  .ed input { font:inherit; font-size:13px; width:150px; background:#222; color:#ddd; border:1px solid #333; border-radius:3px; padding:4px 6px; outline:none; }
-  .ed input:focus { border-color:#F0B90B; } .ed input.bad { border-color:var(--dn); }
+  .ed input { font:inherit; font-size:13px; width:150px; background:#2b3139; color:var(--fg); border:1px solid #474d57; border-radius:4px; padding:4px 6px; outline:none; }
+  .ed input:focus { border-color:var(--yl); } .ed input.bad { border-color:var(--dn); }
   .ed .hint { grid-column:1 / 3; color:var(--dim); font-size:11px; }
   .ed .hint.bad { color:var(--dn); }
   .ed .btns { grid-column:1 / 3; display:flex; justify-content:flex-end; gap:6px; }
-  .ed .b { cursor:pointer; padding:4px 10px; border-radius:3px; background:#262626; color:#ddd; }
-  .ed .b.ok { background:#2ecc71; color:#03140b; }
-  .note { color:#444; font-size:11px; padding:0 14px 8px; }
+  .ed .b { cursor:pointer; padding:5px 12px; border-radius:4px; background:#2b3139; color:var(--fg); }
+  .ed .b.ok { background:var(--yl); color:#181a20; font-weight:600; }
+  .note { color:#5e6673; font-size:11px; padding:0 14px 8px; }
   .note .touch { display:none; }
   /* 휴대폰 */
   @media (max-width: 640px), (pointer: coarse) {
     html, body { height:100%; overflow:hidden; overscroll-behavior:none; }
-    .bar { gap:10px; padding:8px 10px 6px; }
-    .px { font-size:17px; min-width:84px; }
-    .clock { width:100%; margin-left:0; font-size:12px; order:3; }
-    .head { gap:4px 12px; padding:4px 10px 4px; font-size:13px; }
-    .head .btn, .head .title { padding:6px 2px; }
-    .ivs { width:100%; margin-left:0; justify-content:space-between; gap:0; }
-    .ivs .btn { padding:8px 4px; font-size:13px; }
+    .tabs { padding:0 14px; gap:20px; }
+    .stat { padding:8px 14px 9px; gap:10px; }
+    .stat .r { font-size:11.5px; gap:5px 10px; }
+    .head { padding:4px 8px 4px; gap:4px; }
+    .ivs { flex:1 1 100%; }
+    .ivs .btn { padding:7px 9px; font-size:13.5px; }
+    .tools { flex:1 1 100%; padding:0 2px 2px; }
+    .chip { padding:5px 11px; font-size:12.5px; }
     #wrap { padding:0 4px 4px; min-height:200px; }
     #wrap.vs { min-height:360px; }
-    .chead { font-size:13px; padding:6px 2px 4px; }
     .ed { position:fixed; top:calc(env(safe-area-inset-top, 0px) + 70px); left:50%; transform:translateX(-50%); z-index:30; padding:14px 16px; font-size:14px; box-shadow:0 8px 30px #000c; }
     .ed.on { gap:10px 10px; }
     .ed input { font-size:16px; width:215px; padding:8px 8px; color-scheme:dark; }
     .ed .b { padding:9px 18px; font-size:14px; }
+    .note { font-size:10.5px; padding:0 12px 6px; }
     .note .mouse { display:none; } .note .touch { display:inline; }
   }
+  @media (max-width: 360px) { .big { font-size:26px; } .stat .r { font-size:11px; } }
   /* 홈 화면 앱으로 열었을 때: 위 상태바(시계·배터리)와 그 아래 어두운 그라데이션을 피해서 아래로 */
   @media (display-mode: standalone) {
     body { padding-top: calc(env(safe-area-inset-top, 20px) + 26px); padding-bottom: env(safe-area-inset-bottom, 0px); box-sizing:border-box; }
@@ -84,20 +100,34 @@
 </style>
 </head>
 <body>
-<div class="bar">
+<div class="tabs">
   <div class="coin" data-s="BTCUSDT"><span class="sym">BTC</span><span class="px" id="px-BTCUSDT">…</span></div>
   <div class="coin" data-s="ETHUSDT"><span class="sym">ETH</span><span class="px" id="px-ETHUSDT">…</span></div>
   <span class="clock" id="clock"></span>
 </div>
+<div class="stat">
+  <div class="l">
+    <div class="name" id="title-box" title="누르면 BTC ↔ ETH"><span id="title">BTCUSDT</span><span class="tag">Perp</span><span class="sw">⇄</span></div>
+    <div class="big" id="big">…</div>
+    <div class="sub"><span id="chg"></span><span class="k">Mark</span><span id="mark"></span></div>
+    <div class="sub"><span class="k">Funding</span><span id="fr"></span><span class="k" id="frt"></span></div>
+  </div>
+  <div class="r">
+    <span class="k">24h High</span><span id="s-h">–</span>
+    <span class="k">24h Low</span><span id="s-l">–</span>
+    <span class="k">24h Vol(<span id="s-base">BTC</span>)</span><span id="s-v">–</span>
+    <span class="k">24h Vol(USDT)</span><span id="s-q">–</span>
+  </div>
+</div>
 <div class="head">
-  <span class="title" id="title">BTC PERP</span>
-  <span class="btn" id="b-ohlc">OHLC</span>
-  <span class="btn" id="b-cloud">구름대</span>
-  <span class="btn" id="b-dia">다이아</span>
-  <span class="btn vs" id="b-vs">VS</span>
-  <span class="btn" id="b-dual" title="BTC·ETH 같이 보기">B+E</span>
-  <span style="color:var(--dim)">FR</span><span id="fr" style="min-width:70px"></span>
   <span class="ivs" id="ivs"></span>
+  <span class="tools">
+    <span class="chip" id="b-ohlc">OHLC</span>
+    <span class="chip" id="b-cloud">구름대</span>
+    <span class="chip" id="b-dia">다이아</span>
+    <span class="chip vs" id="b-vs">VS</span>
+    <span class="chip" id="b-dual" title="BTC·ETH 같이 보기">B+E</span>
+  </span>
 </div>
 <div id="wrap">
   <canvas id="cv"></canvas>
@@ -119,10 +149,10 @@
 const SYMS = ["BTCUSDT", "ETHUSDT"];
 const REST = "https://fapi.binance.com/fapi/v1/klines";
 const INTERVALS = { "1m": 60e3, "3m": 180e3, "5m": 300e3, "15m": 900e3, "1h": 3600e3, "2h": 7200e3,
-                    "4h": 14400e3, "1d": 86400e3, "3d": 259200e3, "1w": 604800e3 };
+                    "4h": 14400e3, "8h": 28800e3, "12h": 43200e3, "1d": 86400e3, "3d": 259200e3, "1w": 604800e3 };
 const IV_LABEL = { "1d": "1D", "3d": "3D", "1w": "1W" };
 const DAILY = ["1d", "3d", "1w"];
-const UP = "#2ecc71", DN = "#ff5c5c", FG = "#bbbbbb", DIM = "#666666", GRID = "#1a1a1a", CROSS = "#555555", CROSS_C = "#9a9a9a";
+const UP = "#2ebd85", DN = "#f6465d", FG = "#eaecef", DIM = "#848e9c", GRID = "#252a33", CROSS = "#848e9c", CROSS_C = "#eaecef", BGC = "#181a20", TAG = "#474d57";
 const CANDLES = 60, MIN_VIEW = 15, MAX_VIEW = 500, MAX_KEEP = 3000, OLDER_BATCH = 500, PAD_R = 14;
 const cfg = Object.assign({ sym: "BTCUSDT", interval: "1m", view: 60, ohlc: true, cloud: true, dia: true,
                             compare: false, dual: false, cmpA: "2026-11-15 10:00", cmpB: "2022-05-12 16:00" },   // 비교 기준 (내 기기 시간)
@@ -163,13 +193,14 @@ async function fetchMany(sym, tf, total, pause = 0) {
 }
 
 // ================= 실시간 가격 (체결 + 펀딩비) =================
-const latest = {}, prevPx = {}, funding = {};
+const latest = {}, prevPx = {}, funding = {}, stats = {}, markPx = {};
 function connect() {
-  const streams = SYMS.map(s => s.toLowerCase()).map(s => `${s}@aggTrade/${s}@markPrice@1s`).join("/");
+  const streams = SYMS.map(s => s.toLowerCase()).map(s => `${s}@aggTrade/${s}@markPrice@1s/${s}@ticker`).join("/");
   const ws = new WebSocket(`wss://fstream.binance.com/market/stream?streams=${streams}`);
   ws.onmessage = e => {
     const d = JSON.parse(e.data).data;
-    if (d.e === "markPriceUpdate") funding[d.s] = [+d.r, +d.T];
+    if (d.e === "markPriceUpdate") { funding[d.s] = [+d.r, +d.T]; markPx[d.s] = +d.p; }
+    else if (d.e === "24hrTicker") stats[d.s] = { P: +d.P, h: +d.h, l: +d.l, v: +d.v, q: +d.q };
     else latest[d.s] = d.p;
   };
   ws.onclose = () => setTimeout(connect, 1000);
@@ -484,7 +515,26 @@ window.addEventListener("resize", resize);
 if (window.ResizeObserver) new ResizeObserver(resize).observe(wrapEl);
 function redrawAll() { dirty = true; }
 
-const FONT = '300 11px "Pretendard", "PretendardL", "Malgun Gothic", sans-serif';
+const FONT = '500 11px "Pretendard", "PretendardL", "Malgun Gothic", sans-serif';
+function rrect(x1, y1, x2, y2, r, fill, stroke) {         // 모서리 둥근 네모
+  ctx.beginPath(); ctx.moveTo(x1 + r, y1); ctx.arcTo(x2, y1, x2, y2, r); ctx.arcTo(x2, y2, x1, y2, r); ctx.arcTo(x1, y2, x1, y1, r); ctx.arcTo(x1, y1, x2, y1, r); ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.stroke(); }
+}
+function vSlots(t0, view, ms, pw) {                      // 세로 눈금선을 그을 칸 (시각 기준이라 끌면 같이 움직임)
+  const k = Math.max(1, Math.ceil(view / (pw > 900 ? 6 : pw > 560 ? 4 : 3))), base = Math.round(t0 / ms), out = [];
+  for (let i = 0; i < view; i++) if ((base + i) % k === 0) out.push(i);
+  return out;
+}
+function timeLabels(slots, step, pw, H, label) {         // 세로선 아래 날짜·시간
+  let lastR = -1e9;
+  for (const i of slots) {
+    const t = label(i), tw = ctx.measureText(t).width, cx = i * step + step / 2;
+    const x = Math.min(Math.max(cx, tw / 2 + 2), pw - tw / 2 - 2);
+    if (x - tw / 2 < lastR + 8) continue;
+    text(t, x, H - 8, DIM, "center"); lastR = x + tw / 2;
+  }
+}
 function text(t, x, y, col, align = "left", base = "middle") { ctx.fillStyle = col; ctx.textAlign = align; ctx.textBaseline = base; ctx.fillText(t, x, y); }
 function line(x1, y1, x2, y2, col, dash) { ctx.strokeStyle = col; ctx.setLineDash(dash || []); ctx.beginPath(); ctx.moveTo(x1 + .5, y1 + .5); ctx.lineTo(x2 + .5, y2 + .5); ctx.stroke(); ctx.setLineDash([]); }
 function rect(x1, y1, x2, y2, col) { ctx.fillStyle = col; ctx.fillRect(x1, y1, x2 - x1, y2 - y1); }
@@ -501,14 +551,14 @@ function draw() {
   if (cfg.dual) {                                         // 같이 보기: 아래 칸에 다른 코인을 같은 봉·같은 위치로
     const o = other(), m = cur();
     o.offset = Math.min(m.offset, o.maxOffset()); if (m.offset >= o.maxOffset() - 5) o.fetchOlder();
-    const t = o.sym.replace("USDT", "") + " PERP  ⇅";
+    const t = o.sym + " Perp  ⇅";
     if (t !== ctitleTxt) document.getElementById("ctitle").textContent = ctitleTxt = t;
     ctx = ctx2; try { drawChart(o, W2, H2, "cmp"); } finally { ctx = ctx1; }
   } else if (cfg.compare) { ctx = ctx2; try { drawCompare(); } finally { ctx = ctx1; } }
 }
 function drawChart(ch, W, H, which) {                   // which: main = 위 차트, cmp = 아래 칸 (같이 보기)
   ctx.font = FONT; ctx.lineWidth = 1;
-  rect(0, 0, W, H, "#000");
+  rect(0, 0, W, H, BGC);
   if (!ch.candles.length) { text(ch.status, W / 2, H / 2, DIM, "center"); if (which === "main") map = null; return; }
   const view = cfg.view, n = ch.candles.length, emptyR = Math.max(0, -ch.offset);
   const end = Math.min(n, n - ch.offset), cnt = Math.max(0, view - emptyR), start = Math.max(0, end - cnt);
@@ -522,7 +572,13 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   const span = (hi - lo) || 1, y = p => bot - (p - lo) / span * (bot - top);
   const step = (pw - PAD_R) / view, body = Math.max(1, step * 0.6), slot0 = view - emptyR - vis.length;
   if (which === "main") map = { lo, span, top, bot, pw, step, slot0, vis, t0 };
-  for (const fr of [0, 0.5, 1]) { const p = lo + span * fr; line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 5, y(p), DIM); }
+  for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = lo + span * fr; line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
+  const vs = vSlots(t0, view, ms, pw);
+  for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, bot + 4, GRID); }
+  if (cfg.cloud && ch.cloud.k["1m"]) {                    // 왼쪽 위: 구름대 색 안내
+    let x = 4; text("구름대", x, 9, DIM); x += ctx.measureText("구름대").width + 8;
+    for (const [, tf, , , cols] of CLOUD_SPECS) { text(tf, x, 9, cols[0]); x += ctx.measureText(tf).width + 8; }
+  }
   // 구름대
   if (cfg.cloud) {
     const cd = ch.cloud, price = ch.candles[n - 1][4], tLast = ch.candles[n - 1][0];
@@ -569,24 +625,35 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     });
   }
   ctx.restore();
+  // 화면 안 최고가 · 최저가 (바이낸스처럼 짧은 선 + 가격)
+  if (vis.length > 2) {
+    let ih = 0, il = 0; vis.forEach((k, i) => { if (k[2] > vis[ih][2]) ih = i; if (k[3] < vis[il][3]) il = i; });
+    for (const [i, p] of [[ih, vis[ih][2]], [il, vis[il][3]]]) {
+      const cx = Math.round((i + slot0) * step + step / 2), yy = Math.round(y(p));
+      if (yy < top - 6 || yy > bot + 6) continue;
+      const tw = ctx.measureText(fmt(p)).width, toR = cx + 20 + tw < pw, x2 = toR ? cx + 14 : cx - 14;
+      line(cx, yy, x2, yy, FG); text(fmt(p), toR ? x2 + 3 : x2 - 3, yy, FG, toR ? "left" : "right");
+    }
+  }
   // 현재가 선 · 가격표 · 남은 시간
   const last = vis.length ? vis[vis.length - 1] : ch.candles[n - 1];
   if (ch.offset <= 0) {
     const col = last[4] >= last[1] ? UP : DN, py = Math.min(Math.max(y(last[4]), top), bot);
-    line(0, py, pw, py, col, [2, 2]);
-    rect(pw + 1, py - 8, W, py + 8, col); text(fmt(last[4]), pw + 5, py, "#000");
+    line(0, py, pw, py, "#b7bdc6", [2, 3]);
     const left = Math.max(0, Math.floor((ch.candles[n - 1][0] + ms) / 1000 - Date.now() / 1000));
     const hh = Math.floor(left / 3600), mm = Math.floor(left % 3600 / 60), ss = left % 60;
     const txt = ms >= 3600e3 ? `${pad(hh)}:${pad(mm)}:${pad(ss)}` : `${pad(mm)}:${pad(ss)}`;
-    const cy = py + 24 <= H - 16 ? py + 16 : py - 16;
-    rect(pw + 1, cy - 8, W, cy + 8, "#1c1c1c"); text(txt, pw + 5, cy, col);
+    const cy = Math.min(Math.max(py, 17), H - 17);         // 가격 + 남은 시간을 한 상자에 (테두리 = 오르면 초록, 내리면 빨강)
+    rect(pw + 1, cy - 19, W, cy + 19, BGC);
+    rrect(pw + 2.5, cy - 15.5, W - 1.5, cy + 15.5, 4, BGC, col);
+    text(fmt(last[4]), pw + 7, cy - 7, FG); text(txt, pw + 7, cy + 7, FG);
   } else {
-    const py = Math.min(Math.max(y(last[4]), top), bot); rect(pw + 1, py - 8, W, py + 8, "#333"); text(fmt(last[4]), pw + 5, py, FG);
+    const py = Math.min(Math.max(y(last[4]), top), bot); rect(pw + 1, py - 8, W, py + 8, TAG); text(fmt(last[4]), pw + 5, py, FG);
     text(W < 520 ? "과거 · 두 번 톡: 최신 ▶" : "과거 보는 중 · 더블클릭: 최신 ▶", pw - 4, 6, DIM, "right", "top");
   }
-  if (start === 0 && ch.loadingOlder) text("◀ 불러오는 중…", 4, 6, DIM, "left", "top");
+  if (start === 0 && ch.loadingOlder) text("◀ 불러오는 중…", 4, top + 2, DIM, "left", "top");
   line(0, bot + 4, pw, bot + 4, GRID);
-  text(fmtTime(t0), 2, H - 8, DIM); text(fmtTime(t0 + (view - 1) * ms), pw - 2, H - 8, DIM, "right");
+  timeLabels(vs, step, pw, H, i => fmtTime(t0 + i * ms));
   if (cfg.compare && which === "main") {                  // 비교 켜져 있으면 기준 시각 A 에 노란 점선
     const a = parseLocal(cfg.cmpA), k = Math.floor((a - t0) / ms);
     if (k >= 0 && k < view) { const cx = Math.round(k * step + step / 2); line(cx, top - 4, cx, bot + 4, CMP_LINE, [3, 3]); }
@@ -601,24 +668,24 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     const k = Math.min(Math.floor(mx / step), view - 1), i = k - slot0, cx = k * step + step / 2;
     const hover = i >= 0 && i < vis.length ? vis[i] : null;
     if (hover && cfg.ohlc) {
-      const [, o, h, l, c] = hover; rect(0, 0, pw, 19, "#000");
+      const [, o, h, l, c] = hover; rect(0, 0, pw, 19, BGC);
       text(`O ${fmt(o)}   H ${fmt(h)}   L ${fmt(l)}   C ${fmt(c)}`, 4, 9, c >= o ? UP : DN);
     }
     line(Math.round(cx), 0, Math.round(cx), H, CROSS, [1, 2]); line(0, my, W, my, CROSS, [1, 2]);
     line(cx - 5, my, cx + 6, my, CROSS_C); line(Math.round(cx), my - 5, Math.round(cx), my + 6, CROSS_C);
     const price = lo + (bot - my) / (bot - top) * span;
-    rect(pw + 1, my - 8, W, my + 8, "#262626"); text(fmt(price), pw + 5, my, FG);
+    rect(pw + 1, my - 8, W, my + 8, TAG); text(fmt(price), pw + 5, my, FG);
     const pct = (price / ch.candles[n - 1][4] - 1) * 100, py2 = my + 24 <= H - 16 ? my + 16 : my - 16;
-    rect(pw + 1, py2 - 8, W, py2 + 8, "#1a1a1a"); text(`${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`, pw + 5, py2, pct > 0 ? UP : pct < 0 ? DN : FG);
+    rect(pw + 1, py2 - 8, W, py2 + 8, "#2b3139"); text(`${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`, pw + 5, py2, pct > 0 ? UP : pct < 0 ? DN : FG);
     const label = fmtTime(hover ? hover[0] : t0 + k * ms), tw = ctx.measureText(label).width + 12;
     const x0 = Math.min(Math.max(cx - tw / 2, 0), pw - tw);
-    rect(x0, H - 16, x0 + tw, H, "#262626"); text(label, x0 + tw / 2, H - 8, FG, "center");
+    rect(x0, H - 16, x0 + tw, H, TAG); text(label, x0 + tw / 2, H - 8, FG, "center");
   }
 }
 
 // ================= VS 비교 차트 (데스크톱 앱과 같음) =================
 //  메인 차트의 각 칸 시각 t 에 대해, 아래 비교 차트는 B + (t − A) 시각의 캔들을 같은 칸에 그림
-const CMP_COLOR = "#F0B90B", CMP_LINE = "#5c4a12", NOW_LINE = "#3a3a3a", FREE_PAN = 5000;
+const CMP_COLOR = "#F0B90B", CMP_LINE = "#8a6d0b", NOW_LINE = "#5e6673", FREE_PAN = 5000;
 const cmp = { store: new Map(), fetching: false, retryAt: 0 };
 function parseLocal(s) {
   const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(s || "");
@@ -664,7 +731,7 @@ async function cmpFetch(key, s, e) {                     // 화면에 필요한�
   cmp.fetching = false; dirty = true;
 }
 function drawCompare() {
-  ctx.font = FONT; ctx.lineWidth = 1; rect(0, 0, W2, H2, "#000");
+  ctx.font = FONT; ctx.lineWidth = 1; rect(0, 0, W2, H2, BGC);
   const ch = cur(), iv = cfg.interval, ms = INTERVALS[iv], A = parseLocal(cfg.cmpA), B = parseLocal(cfg.cmpB);
   const t = `${ch.sym.replace("USDT", "")} · ${cfg.cmpB}  ↔  ${cfg.cmpA}  ✎`;
   if (t !== ctitleTxt) { document.getElementById("ctitle").textContent = ctitleTxt = t; }
@@ -681,7 +748,9 @@ function drawCompare() {
   let hi = -Infinity, lo = Infinity; for (const k of have) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
   [lo, hi] = yScaled(lo, hi, "cmp");
   const span = (hi - lo) || 1, y = p => bot - (p - lo) / span * (bot - top), body = Math.max(1, step * 0.6);
-  for (const fr of [0, 0.5, 1]) { const p = lo + span * fr; line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 5, y(p), DIM); }
+  for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = lo + span * fr; line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
+  const vs = vSlots(t0, view, ms, pw);
+  for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, bot + 4, GRID); }
   ctx.save(); ctx.beginPath(); ctx.rect(0, top - 6, pw, bot - top + 12); ctx.clip();
   cs.forEach((k, i) => {
     if (!k) return;
@@ -697,7 +766,7 @@ function drawCompare() {
     if (k >= 0 && k < view) { const cx = Math.round(k * step + step / 2); line(cx, top - 4, cx, bot + 4, col, [3, 3]); }
   }
   line(0, bot + 4, pw, bot + 4, GRID);
-  text(fmtTimeY(times[0]), 2, H2 - 8, DIM); text(fmtTimeY(times[view - 1]), pw - 2, H2 - 8, DIM, "right");
+  timeLabels(vs, step, pw, H2, i => fmtTimeY(times[i]));
   // 십자선: 위·아래 어느 쪽에 있어도 같은 칸에 세로선 + 그 칸의 과거 캔들 OHLC · 날짜
   if (!mouse) return;
   const mx = Math.min(Math.max(mouse[0], 0), pw), k = Math.min(Math.floor(mx / step), view - 1), cx = Math.round(k * step + step / 2);
@@ -706,15 +775,15 @@ function drawCompare() {
     const my = Math.min(Math.max(mouse[1], top), bot);
     line(0, my, W2, my, CROSS, [1, 2]); line(cx - 5, my, cx + 6, my, CROSS_C); line(cx, my - 5, cx, my + 6, CROSS_C);
     const price = lo + (bot - my) / (bot - top) * span;
-    rect(pw + 1, my - 8, W2, my + 8, "#262626"); text(fmt(price), pw + 5, my, FG);
+    rect(pw + 1, my - 8, W2, my + 8, TAG); text(fmt(price), pw + 5, my, FG);
   }
   const hover = cs[k];
   if (hover && cfg.ohlc) {
-    const [, o, h, l, c] = hover; rect(0, 0, pw, 19, "#000");
+    const [, o, h, l, c] = hover; rect(0, 0, pw, 19, BGC);
     text(`O ${fmt(o)}   H ${fmt(h)}   L ${fmt(l)}   C ${fmt(c)}`, 4, 9, c >= o ? UP : DN);
   }
   const label = fmtTimeY(hover ? hover[0] : times[k]), tw = ctx.measureText(label).width + 12, x0 = Math.min(Math.max(cx - tw / 2, 0), pw - tw);
-  rect(x0, H2 - 16, x0 + tw, H2, "#262626"); text(label, x0 + tw / 2, H2 - 8, FG, "center");
+  rect(x0, H2 - 16, x0 + tw, H2, TAG); text(label, x0 + tw / 2, H2 - 8, FG, "center");
 }
 
 // ================= 마우스 · 터치 =================
@@ -817,7 +886,8 @@ function paintButtons() {
   document.getElementById("b-vs").classList.toggle("on", cfg.compare);
   document.getElementById("b-dual").classList.toggle("on", cfg.dual);
   wrapEl.classList.toggle("vs", cfg.compare || cfg.dual);
-  document.getElementById("title").textContent = cfg.sym.replace("USDT", "") + " PERP";
+  document.getElementById("title").textContent = cfg.sym;
+  document.getElementById("s-base").textContent = cfg.sym.replace("USDT", "");
   for (const el of document.querySelectorAll(".coin")) el.classList.toggle("on", el.dataset.s === cfg.sym);
   dirty = true;
 }
@@ -826,7 +896,7 @@ document.getElementById("b-ohlc").onclick = toggle("ohlc");
 document.getElementById("b-cloud").onclick = toggle("cloud");
 document.getElementById("b-dia").onclick = toggle("dia");
 const setSym = s => { cfg.sym = s; save(); paintButtons(); };
-document.getElementById("title").onclick = () => setSym(SYMS[(SYMS.indexOf(cfg.sym) + 1) % SYMS.length]);
+document.getElementById("title-box").onclick = () => setSym(SYMS[(SYMS.indexOf(cfg.sym) + 1) % SYMS.length]);
 for (const el of document.querySelectorAll(".coin")) el.onclick = () => setSym(el.dataset.s);
 
 // VS: 위 = 지금 차트, 아래 = 과거 같은 흐름 비교
@@ -867,6 +937,22 @@ ced.addEventListener("keydown", e => { if (e.key === "Enter") applyEditor(); els
 // ================= 화면 갱신 =================
 //  가격·시계는 초당 10번 확인, 차트는 바뀐 게 있을 때만 화면 주사율에 맞춰 바로 그림 (끌기·확대가 부드럽게)
 const clock = document.getElementById("clock"), frEl = document.getElementById("fr");
+const $ = id => document.getElementById(id), setT = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+const fmtBig = v => v >= 1e9 ? (v / 1e9).toFixed(2) + "B" : v >= 1e6 ? (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? (v / 1e3).toFixed(2) + "K" : v.toFixed(2);
+function paintStat() {                                    // 큰 현재가 · 등락률 · 마크 가격 · 24시간 고가/저가/거래량
+  const s = cfg.sym, lp = latest[s], st = stats[s], f = funding[s], big = $("big");
+  if (lp != null) setT(big, fmt(+lp));
+  const cls = "big " + ($("px-" + s).className.includes("dn") ? "dn" : "up"); if (big.className !== cls) big.className = cls;
+  if (st) {
+    const c = $("chg"); setT(c, `${st.P >= 0 ? "+" : ""}${st.P.toFixed(2)}%`); c.className = st.P >= 0 ? "up" : "dn";
+    setT($("s-h"), fmt(st.h)); setT($("s-l"), fmt(st.l)); setT($("s-v"), fmtBig(st.v)); setT($("s-q"), fmtBig(st.q));
+  } else { setT($("chg"), ""); for (const id of ["s-h", "s-l", "s-v", "s-q"]) setT($(id), "–"); }
+  setT($("mark"), markPx[s] ? fmt(markPx[s]) : "");
+  if (f) {
+    const left = Math.max(0, Math.floor((f[1] - Date.now()) / 1000));
+    setT($("frt"), `${pad(Math.floor(left / 3600))}:${pad(Math.floor(left % 3600 / 60))}:${pad(left % 60)}`);
+  }
+}
 let lastSec = -1, lastPx = {};
 function frame() {
   for (const s of SYMS) {
@@ -886,6 +972,7 @@ function frame() {
   }
   const f = funding[cfg.sym];
   if (f) { const t = `${f[0] >= 0 ? "+" : ""}${(f[0] * 100).toFixed(4)}%`; if (frEl.textContent !== t) { frEl.textContent = t; frEl.style.color = f[0] >= 0 ? UP : DN; } }
+  paintStat();
   const ch = cur(); ch.refresh(); if (cfg.cloud) ch.cloud.refresh();
   if (cfg.dual) { const o = other(); o.refresh(); if (cfg.cloud) o.cloud.refresh(); }
 }
