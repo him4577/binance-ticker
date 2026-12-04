@@ -92,7 +92,8 @@
   body.cyc > #cyc { display:flex; }
   #px-CYCLE { min-width:0; }
   #cy-leg .chip { display:inline-flex; align-items:center; gap:5px; padding:3px 9px; color:var(--fg); }
-  #cy-leg .chip i { width:8px; height:8px; border-radius:50%; display:inline-block; }
+  #cy-leg .chip i { width:7px; height:7px; border-radius:1px; display:inline-block; transform:rotate(45deg); }   /* 다이아 모양 */
+  #cyc .head { flex-wrap:nowrap; } #cyc .ivs { flex:0 0 auto; } #cyc .tools { flex:1 1 auto; justify-content:flex-end; min-width:0; }   /* 왼쪽 BTC·ETH, 오른쪽 연도 */
   #cy-leg .chip.off { color:var(--dim); } #cy-leg .chip.off i { opacity:.25; }
   #cv3.ax { cursor:ns-resize; }
   #cy-wrap { flex:1; min-height:200px; padding:0 8px 8px; display:flex; flex-direction:column; }
@@ -110,8 +111,8 @@
     #b-ohlc { display:none; }                /* 휴대폰: OHLC 는 항상 켜 둠 */
     #wrap { padding:0 4px 4px; min-height:200px; }
     #cy-wrap { padding:2px 14px 8px 6px; } #px-CYCLE { display:none; } .tabs { gap:18px; padding:0 14px; }
-    #cyc .head { padding:8px 10px 6px; gap:6px; }
-    #cy-leg .chip { padding:5px 9px; }
+    #cyc .head { padding:8px 12px 6px 10px; gap:6px; } #cyc .tools { padding:0; gap:1px; } #cyc .ivs .btn { padding:6px 9px; }
+    #cy-leg .chip { padding:5px 5px; gap:5px; font-size:12px; }
     #wrap.vs { min-height:360px; }
     /* Past 날짜 고르기: 아래에서 올라오는 창 (차트는 그 위로 줄어들어 바뀌는 게 바로 보임) */
     .ed { position:fixed; left:0; right:0; bottom:0; top:auto; z-index:41; background:#1e2329; border:0; border-radius:16px 16px 0 0;
