@@ -1579,7 +1579,7 @@ function cyDraw() {
     if (e.b <= e.a) continue;
     ctx.beginPath();
     for (let i = e.a; i < e.b; i++) { const x = X(e.off + i), y = Y(px[i] / e.lo); if (i === e.a) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
-    ctx.strokeStyle = CY_COL[e.k]; ctx.lineWidth = e === last ? 2 : 1.3; ctx.globalAlpha = e === last ? 1 : .9; ctx.stroke();
+    ctx.strokeStyle = CY_COL[e.k]; ctx.lineWidth = e === last ? 1.3 : 0.8; ctx.globalAlpha = 1; ctx.stroke();
   }
   ctx.globalAlpha = 1; ctx.lineWidth = 1;
   const nowY = Y(mult), nowOn = !cyOff(last.k) && nowY >= top && nowY <= bot;
