@@ -697,6 +697,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) resi
 if (window.ResizeObserver) new ResizeObserver(resize).observe(wrapEl);
 function redrawAll() { dirty = true; }
 
+const AXT = "#666e7a";                                    // 차트 아래 날짜·눈금 글자 (다른 숫자보다 한 단계 어둡게)
 const FONT = '500 11px "Pretendard", "PretendardL", "Malgun Gothic", sans-serif';
 function rrect(x1, y1, x2, y2, r, fill, stroke) {         // 모서리 둥근 네모
   ctx.beginPath(); ctx.moveTo(x1 + r, y1); ctx.arcTo(x2, y1, x2, y2, r); ctx.arcTo(x2, y2, x1, y2, r); ctx.arcTo(x1, y2, x1, y1, r); ctx.arcTo(x1, y1, x2, y1, r); ctx.closePath();
@@ -714,7 +715,7 @@ function timeLabels(slots, step, pw, H, label) {         // 세로선 아래 날
     const t = label(i), tw = ctx.measureText(t).width, cx = i * step + step / 2;
     const x = Math.min(Math.max(cx, tw / 2 + 2), pw - tw / 2 - 2);
     if (x - tw / 2 < lastR + 8) continue;
-    text(t, x, H - 8, DIM, "center"); lastR = x + tw / 2;
+    text(t, x, H - 8, AXT, "center"); lastR = x + tw / 2;
   }
 }
 function text(t, x, y, col, align = "left", base = "middle") { ctx.fillStyle = col; ctx.textAlign = align; ctx.textBaseline = base; ctx.fillText(t, x, y); }
@@ -1571,7 +1572,7 @@ function cyDraw() {
     if (!major) continue;
     const t = cyDay(d), tw = ctx.measureText(t).width;
     if (x - tw / 2 < lastR + 6 || x + tw / 2 > pw) continue;
-    text(t, x, bot + 12, d ? DIM : FG, "center"); lastR = x + tw / 2;
+    text(t, x, bot + 12, d ? AXT : DIM, "center"); lastR = x + tw / 2;
   }
   line(0, bot, pw, bot, GRID);
   // 선: 지난 구간은 가늘게, 지금 구간은 굵게
