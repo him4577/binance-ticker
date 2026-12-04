@@ -35,8 +35,12 @@
   .coin:active, .ivs .btn:active, .chip:active, #title-box:active { transform:scale(.92); transition-duration:.06s, .2s, .2s; }
   .coin .sym { transition:color .25s; }
   /* 화면 전환: 새 내용이 고른 방향에서 살짝 밀려 들어오며 나타남 */
-  body.sw > .stat, body.sw > .head, body.sw > #wrap, body.sw > #cyc, #cy-wrap.sw2 { animation:viewin .34s cubic-bezier(.22,1,.36,1) backwards; }
-  body.sw > .head, #cy-wrap.sw2 { animation-delay:.03s; } body.sw > #wrap { animation-delay:.06s; }
+  body.sw { overflow-x:hidden; }
+  body.sw > .stat, body.sw > .head, body.sw > #wrap, body.sw > #cyc { animation:viewslide .42s cubic-bezier(.22,1,.36,1) backwards; }
+  @keyframes viewslide { from { transform:translateX(var(--vx, 0px)); } }
+  .ghost { position:fixed; left:0; right:0; bottom:0; z-index:30; display:flex; flex-direction:column; overflow:hidden; pointer-events:none; animation:ghostout .42s cubic-bezier(.22,1,.36,1) forwards; }
+  @keyframes ghostout { to { transform:translateX(var(--gx, 0px)); opacity:.6; } }
+  #cy-wrap.sw2 { animation:viewin .34s cubic-bezier(.22,1,.36,1) backwards; }
   @keyframes viewin { from { opacity:0; transform:translateX(var(--vx, 0px)); } }
   .px { font-size:13px; font-weight:500; font-variant-numeric:tabular-nums; min-width:62px; display:inline-block; }
   .clock { color:var(--dim); font-variant-numeric:tabular-nums; margin-left:auto; align-self:center; font-size:13px; display:flex; align-items:baseline; gap:6px; }
@@ -1366,8 +1370,27 @@ function moveSliders() {
 }
 // 탭을 바꾸면 내용이 그 방향에서 살짝 밀려 들어오며 나타남
 function viewAnim(dir, el = document.body, cls = "sw") {
-  el.style.setProperty("--vx", dir * 22 + "px"); el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
-  clearTimeout(el._sw); el._sw = setTimeout(() => el.classList.remove(cls), 360);
+  el.style.setProperty("--vx", cls === "sw" ? dir * 100 + "vw" : dir * 60 + "px"); el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
+  clearTimeout(el._sw); el._sw = setTimeout(() => el.classList.remove(cls), 460);
+}
+// 위 탭 전환: 지금 화면을 그대로 본뜬 그림(ghost)을 반대쪽으로 밀어 내보내고, 새 화면은 고른 쪽에서 밀려 들어옴 (탭 줄은 제자리)
+function viewGhost(dir) {
+  try {
+    for (const o of document.querySelectorAll(".ghost")) o.remove();
+    const nodes = [...document.querySelectorAll("body > .stat, body > .head, body > #wrap, body > #cyc")].filter(n => n.getClientRects().length);
+    if (!nodes.length) return;
+    const g = document.createElement("div"); g.className = "ghost"; g.style.top = nodes[0].getBoundingClientRect().top + "px";
+    g.style.setProperty("--gx", -dir * 100 + "vw");
+    for (const n of nodes) {
+      const c = n.cloneNode(true), r = n.getBoundingClientRect();
+      c.style.display = getComputedStyle(n).display; c.style.flex = "none"; c.style.height = r.height + "px"; c.style.minHeight = "0"; c.style.transform = "none"; c.style.boxSizing = "border-box";
+      const src = n.querySelectorAll("canvas"), dst = c.querySelectorAll("canvas");
+      src.forEach((cs, i) => { const cd = dst[i], q = cs.getBoundingClientRect(); cd.width = cs.width; cd.height = cs.height; cd.style.flex = "none"; cd.style.width = q.width + "px"; cd.style.height = q.height + "px"; if (cs.width && cs.height) cd.getContext("2d").drawImage(cs, 0, 0); });
+      g.appendChild(c);
+    }
+    document.body.appendChild(g);
+    setTimeout(() => g.remove(), 460);
+  } catch (e) {}
 }
 const tabIndex = () => cfg.cyc ? SYMS.length : SYMS.indexOf(cfg.sym);
 function paintButtons() {
@@ -1391,10 +1414,10 @@ document.getElementById("b-ohlc").onclick = toggle("ohlc");
 document.getElementById("b-log").onclick = () => { cfg.log = !cfg.log; save(); paintButtons(); dirty = true; };
 document.getElementById("b-cloud").onclick = toggle("cloud");
 document.getElementById("b-dia").onclick = toggle("dia");
-const setSym = s => { const was = cfg.cyc, i0 = tabIndex(); cfg.cyc = false; cfg.sym = s; save(); paintButtons(); if (was) resize(); if (tabIndex() !== i0) viewAnim(Math.sign(tabIndex() - i0)); };
+const setSym = s => { const was = cfg.cyc, i0 = tabIndex(), dir = Math.sign(SYMS.indexOf(s) - i0); if (dir) viewGhost(dir); cfg.cyc = false; cfg.sym = s; save(); paintButtons(); if (was) resize(); if (dir) { draw(); viewAnim(dir); } };
 document.getElementById("title-box").onclick = () => setSym(SYMS[(SYMS.indexOf(cfg.sym) + 1) % SYMS.length]);
 for (const el of document.querySelectorAll(".coin[data-s]")) el.onclick = () => setSym(el.dataset.s);
-document.getElementById("tab-cyc").onclick = () => { if (cfg.cyc) return; cfg.cyc = true; save(); paintButtons(); cyShow(); viewAnim(1); };
+document.getElementById("tab-cyc").onclick = () => { if (cfg.cyc) return; viewGhost(1); cfg.cyc = true; save(); paintButtons(); cyShow(); cyDraw(); viewAnim(1); };
 
 // VS: 위 = 지금 차트, 아래 = 과거 같은 흐름 비교
 const TOUCH = matchMedia("(pointer: coarse)").matches;
