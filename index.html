@@ -71,7 +71,10 @@
     #wrap { padding:0 4px 4px; min-height:200px; }
     #wrap.vs { min-height:360px; }
     .chead { font-size:13px; padding:6px 2px 4px; }
-    .ed input { font-size:16px; width:170px; }
+    .ed { position:fixed; top:calc(env(safe-area-inset-top, 0px) + 70px); left:50%; transform:translateX(-50%); z-index:30; padding:14px 16px; font-size:14px; box-shadow:0 8px 30px #000c; }
+    .ed.on { gap:10px 10px; }
+    .ed input { font-size:16px; width:215px; padding:8px 8px; color-scheme:dark; }
+    .ed .b { padding:9px 18px; font-size:14px; }
     .note .mouse { display:none; } .note .touch { display:inline; }
   }
   /* 홈 화면 앱으로 열었을 때: 위 상태바(시계·배터리)와 그 아래 어두운 그라데이션을 피해서 아래로 */
@@ -92,6 +95,7 @@
   <span class="btn" id="b-cloud">구름대</span>
   <span class="btn" id="b-dia">다이아</span>
   <span class="btn vs" id="b-vs">VS</span>
+  <span class="btn" id="b-dual" title="BTC·ETH 같이 보기">B+E</span>
   <span style="color:var(--dim)">FR</span><span id="fr" style="min-width:70px"></span>
   <span class="ivs" id="ivs"></span>
 </div>
@@ -108,7 +112,7 @@
     </div>
   </div>
 </div>
-<div class="note"><span class="mouse">드래그: 좌우 이동 · 휠: 확대/축소 · 가격 칸 위아래 드래그: 세로 확대/축소 · 더블클릭: 원래대로 · 제목 클릭: BTC ↔ ETH · 바이낸스 무기한 선물 실시간</span><span class="touch">끌기: 이동 · 두 손가락: 확대/축소 · 가격 칸 위아래: 세로 크기 · 톡: 십자선 · 두 번 톡: 원래대로</span></div>
+<div class="note"><span class="mouse">드래그: 좌우 이동 · 휠: 확대/축소 · 가격 칸 위아래 드래그: 세로 확대/축소 · 더블클릭: 원래대로 · 제목 클릭: BTC ↔ ETH · 바이낸스 무기한 선물 실시간</span><span class="touch">끌기: 이동 · 두 손가락: 확대/축소 · 가격 칸 위아래: 세로 크기 · 톡 또는 길게 누르기: 십자선 (켜진 채로 끌면 십자선이 움직임) · 두 번 톡: 원래대로</span></div>
 <script>
 "use strict";
 // ================= 설정 =================
@@ -121,7 +125,7 @@ const DAILY = ["1d", "3d", "1w"];
 const UP = "#2ecc71", DN = "#ff5c5c", FG = "#bbbbbb", DIM = "#666666", GRID = "#1a1a1a", CROSS = "#555555", CROSS_C = "#9a9a9a";
 const CANDLES = 60, MIN_VIEW = 15, MAX_VIEW = 500, MAX_KEEP = 3000, OLDER_BATCH = 500, PAD_R = 14;
 const cfg = Object.assign({ sym: "BTCUSDT", interval: "1m", view: 60, ohlc: true, cloud: true, dia: true,
-                            compare: false, cmpA: "2026-11-15 10:00", cmpB: "2022-05-12 16:00" },   // 비교 기준 (내 기기 시간)
+                            compare: false, dual: false, cmpA: "2026-11-15 10:00", cmpB: "2022-05-12 16:00" },   // 비교 기준 (내 기기 시간)
   (() => { try { return JSON.parse(localStorage.getItem("bticker") || "{}"); } catch (e) { return {}; } })());
 if (!INTERVALS[cfg.interval]) cfg.interval = "1m";
 const CMP_DEFAULT = { ver: 2, a: "2026-11-27 23:30", b: "2022-06-07 09:15" };   // 데스크톱 앱 VS 기준과 같게 (2026-11-30)
@@ -323,47 +327,81 @@ class CloudData {
   }
 }
 
-// ================= 다이아 (데스크톱 앱과 같은 규칙) =================
+// ================= 다이아 (데스크톱 앱과 같은 규칙, 2026-12-04 다시 맞춤) =================
+//   conds = 뜨는 조건 (모두 참), cls = 색·크기 (위에서부터 맞는 첫 줄). 진행 중 봉에서도 판단 → 조건이 풀리면 사라짐
+//   rsiN / bbz{C·H·L}N (볼린저 z) / d{L·C·H}_eN_aM (지수평균 N 에서 ATR M 의 몇 배) / momN_aM / wrN
 const DIA_RULES = {
-  "1m": [{ kind: "lime", side: "low", rsi: 20, z: -1.5, vol: 1.0 }, { kind: "mag", side: "high", rsi: 75, z: 2.0 }],
-  "5m": [{ kind: "blue", side: "low", rsi: 25, z: -1.5, drop24: -2.0 }, { kind: "lime", side: "low", rsi: 25, z: -3.0 },
-         { kind: "mag", side: "high", rsi: 70, z: 2.5, rise12: 1.0 }],
-  "15m": [{ kind: "blue", side: "low", rsi: 20, z: -1.5, vol: 1.0 }, { kind: "lime", side: "low", rsi: 25, z: -1.5, vol: 1.2 },
-          { kind: "mag", side: "high", rsi: 70, z: 2.5, rise12: 1.0 }],
+  "1m": [{ side: "low", conds: [["bbzC20", "<", -1.333], ["dL_e50_a50", "<", -5.415]],
+           cls: [["blue", "L", [["rsi14", "<", 17.5]]], ["lime", "L", [["mom20_a50", "<", -5.15]]], ["lime", "S", []]] },
+         { side: "high", conds: [["rsi21", ">", 67.864], ["bbzH50", ">", 2.305]], cls: [["mag", "L", [["rsi21", ">", 71.74]]], ["mag", "S", []]] }],
+  "5m": [{ side: "low", conds: [["dL_e20_a14", "<", -3.637], ["mom10_a50", "<", -4.619]], cls: [["blue", "L", [["rsi14", "<", 20]]], ["lime", "S", []]] },
+         { side: "high", conds: [["bbzC50", ">", 2.983], ["mom5_a14", ">", 3.058]], cls: [["mag", "S", []]] }],
+  "15m": [{ side: "low", conds: [["rsi7", "<", 17.118], ["dL_e20_a14", "<", -3.885]], cls: [["blue", "L", [["dH_e200_a14", "<", -6.42]]], ["lime", "S", []]] },
+          { side: "high", conds: [["bbzC50", ">", 3.094], ["wr14", ">", 89.613]], cls: [["mag", "S", []]] }],
 };
 DIA_RULES["3m"] = DIA_RULES["5m"];
-const DIA_COLOR = { blue: "#0070f8", lime: "#48f800", mag: "#f800d0" }, DIA_SIZE = { blue: 5, lime: 3.5, mag: 3.5 };
-function calcDiamonds(cs, iv) {
-  const rules = DIA_RULES[iv], out = new Map(), n = cs.length - 1;
-  if (!rules || n < 40) return out;
-  const h = cs.map(k => k[2]), l = cs.map(k => k[3]), c = cs.map(k => k[4]), v = cs.map(k => k[5] || 0);
-  const rsi = new Array(c.length).fill(50); let up = 0, dn = 0;
-  for (let i = 1; i < c.length; i++) {
-    const d = c[i] - c[i - 1]; up = (up * 13 + Math.max(d, 0)) / 14; dn = (dn * 13 + Math.max(-d, 0)) / 14;
-    rsi[i] = dn ? 100 - 100 / (1 + up / dn) : 100;
+const DIA_COLOR = { blue: "#0070f8", lime: "#48f800", mag: "#f800d0" }, DIA_SIZE = { S: 3.2, L: 5.5 }, DIA_WARM = 60;
+function diaState(rules) {
+  const st = { ema: {}, rsi: {}, atr: {}, pc: null };
+  for (const r of rules) for (const [name] of r.conds.concat(...r.cls.map(c => c[2]))) {
+    if (name.startsWith("rsi")) st.rsi[+name.slice(3)] = [0, 0];
+    else if (name[0] === "d") { const [, e, a] = name.split("_"); st.ema[+e.slice(1)] = 0; st.atr[+a.slice(1)] = 0; }
+    else if (name.startsWith("mom")) st.atr[+name.split("_a")[1]] = 0;
   }
-  let prev = null;
-  for (let i = 25; i < n; i++) {
-    let m = 0; for (let j = i - 19; j <= i; j++) m += c[j]; m /= 20;
-    let sd = 0; for (let j = i - 19; j <= i; j++) sd += (c[j] - m) ** 2; sd = Math.sqrt(sd / 20) || 1e-9;
-    let vm = 0; for (let j = i - 19; j <= i; j++) vm += v[j]; vm = vm / 20 || 1e-9;
-    const volz = v[i] / vm, low3 = l[i] <= Math.min(...l.slice(i - 3, i + 1)), high3 = h[i] >= Math.max(...h.slice(i - 3, i + 1));
-    let hit = null;
-    for (const r of rules) {
-      if (r.side === "low") {
-        if (!(rsi[i] < r.rsi && (l[i] - m) / sd < r.z && low3)) continue;
-        if (r.drop24 != null && !((l[i] / Math.max(...h.slice(i - 23, i + 1)) - 1) * 100 < r.drop24)) continue;
-      } else {
-        if (!(rsi[i] > r.rsi && (h[i] - m) / sd > r.z && high3)) continue;
-        if (r.rise12 != null && !((h[i] / Math.min(...l.slice(i - 11, i + 1)) - 1) * 100 > r.rise12)) continue;
-      }
-      if (r.vol != null && !(volz > r.vol)) continue;
-      hit = r.kind; break;
-    }
-    if (hit && hit !== prev) out.set(cs[i][0], hit);
+  return st;
+}
+function diaStep(st, k) {                                   // 지수평균·RSI·ATR 을 캔들 하나만큼 전진
+  const h = k[2], l = k[3], c = k[4], pc = st.pc;
+  if (pc == null) { for (const n in st.ema) st.ema[n] = c; for (const m in st.atr) st.atr[m] = h - l; }
+  else {
+    const d = c - pc, up = d > 0 ? d : 0, dn = d < 0 ? -d : 0;
+    for (const n in st.ema) st.ema[n] += 2 / (+n + 1) * (c - st.ema[n]);
+    for (const n in st.rsi) { const v = st.rsi[n]; v[0] += (up - v[0]) / n; v[1] += (dn - v[1]) / n; }
+    const tr = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+    for (const m in st.atr) st.atr[m] += (tr - st.atr[m]) / m;
+  }
+  st.pc = c;
+}
+function diaFeat(name, st, cs, i) {
+  const k = cs[i], src = { L: k[3], C: k[4], H: k[2] };
+  if (name.startsWith("rsi")) { const [u, d] = st.rsi[+name.slice(3)]; return 100 - 100 / (1 + u / Math.max(d, 1e-12)); }
+  if (name.startsWith("bbz")) {
+    const n = +name.slice(4); let m = 0; for (let j = i - n + 1; j <= i; j++) m += cs[j][4]; m /= n;
+    let sd = 0; for (let j = i - n + 1; j <= i; j++) sd += (cs[j][4] - m) ** 2;
+    return (src[name[3]] - m) / Math.max(Math.sqrt(sd / n), 1e-9);
+  }
+  if (name[0] === "d") { const [, e, a] = name.split("_"); return (src[name[1]] - st.ema[+e.slice(1)]) / Math.max(st.atr[+a.slice(1)], 1e-12); }
+  if (name.startsWith("mom")) { const [n, a] = name.slice(3).split("_a"); return (k[4] - cs[i - n][4]) / Math.max(st.atr[+a], 1e-12); }
+  const n = +name.slice(2); let hh = -Infinity, ll = Infinity;                    // wrN
+  for (let j = i - n + 1; j <= i; j++) { hh = Math.max(hh, cs[j][2]); ll = Math.min(ll, cs[j][3]); }
+  return (k[4] - ll) / Math.max(hh - ll, 1e-9) * 100;
+}
+function diaEval(rules, st, cs, i) {                        // 이 봉에서 켜진 것 {side: [색, 크기]}
+  const cache = {}, hit = {};
+  const ok = conds => conds.every(([name, op, th]) => { if (!(name in cache)) cache[name] = diaFeat(name, st, cs, i); return op === "<" ? cache[name] < th : cache[name] > th; });
+  for (const r of rules) if (ok(r.conds)) for (const [kind, size, cc] of r.cls) if (ok(cc)) { hit[r.side] = [kind, size]; break; }
+  return hit;
+}
+function calcDiamonds(cs, iv) {                             // 마감된 캔들의 다이아 + 진행 중 봉 판단용 상태
+  const rules = DIA_RULES[iv], out = new Map(), n = cs.length - 1;
+  if (!rules || n <= DIA_WARM) return [out, null];
+  const st = diaState(rules); let prev = {};
+  for (let i = 0; i < n; i++) {
+    diaStep(st, cs[i]);
+    if (i < DIA_WARM) continue;
+    const hit = diaEval(rules, st, cs, i);
+    for (const side in hit) if (!(side in prev)) out.set(cs[i][0], hit[side]);   // 연달아 켜지면 첫 봉에만
     prev = hit;
   }
-  return out;
+  return [out, [st, prev]];
+}
+function liveDiamond(cs, iv, live) {                        // 진행 중 봉에 지금 다이아가 떠야 하는지
+  const rules = DIA_RULES[iv]; if (!rules || !live) return null;
+  const [s0, prev] = live, st = { ema: { ...s0.ema }, rsi: Object.fromEntries(Object.entries(s0.rsi).map(([n, v]) => [n, [...v]])), atr: { ...s0.atr }, pc: s0.pc };
+  diaStep(st, cs[cs.length - 1]);
+  const hit = diaEval(rules, st, cs, cs.length - 1);
+  for (const side in hit) if (!(side in prev)) return hit[side];
+  return null;
 }
 
 // ================= 차트 =================
@@ -424,16 +462,18 @@ class Chart {
 }
 const charts = Object.fromEntries(SYMS.map(s => [s, new Chart(s)]));
 const cur = () => charts[cfg.sym];
+const other = () => charts[SYMS[(SYMS.indexOf(cfg.sym) + 1) % SYMS.length]];   // 같이 보기의 아래 칸 코인
 
 const cv = document.getElementById("cv"), ctx1 = cv.getContext("2d");
 const cv2 = document.getElementById("cv2"), ctx2 = cv2.getContext("2d"), wrapEl = document.getElementById("wrap");
+let ctitleTxt = "";
 let ctx = ctx1;                                           // 그리기 도우미가 쓰는 캔버스 (메인 / 비교)
 let W = 0, H = 0, W2 = 0, H2 = 0, mouse = null, mouseOn = "main", map = null, dirty = true;
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2), r = cv.getBoundingClientRect();   // 아이폰 3배 화면도 2배로 (선명함은 비슷, 그리기 양 절반)
   W = Math.max(200, Math.floor(r.width)); H = Math.max(120, Math.floor(r.height));
   cv.width = W * dpr; cv.height = H * dpr; ctx1.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (cfg.compare) {
+  if (cfg.compare || cfg.dual) {
     const r2 = cv2.getBoundingClientRect();
     W2 = Math.max(200, Math.floor(r2.width)); H2 = Math.max(120, Math.floor(r2.height));
     cv2.width = W2 * dpr; cv2.height = H2 * dpr; ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -457,13 +497,19 @@ function yScaled(lo, hi, which) {
   return [mid - half, mid + half];
 }
 function draw() {
-  ctx = ctx1; drawMain();
-  if (cfg.compare) { ctx = ctx2; try { drawCompare(); } finally { ctx = ctx1; } }
+  ctx = ctx1; drawChart(cur(), W, H, "main");
+  if (cfg.dual) {                                         // 같이 보기: 아래 칸에 다른 코인을 같은 봉·같은 위치로
+    const o = other(), m = cur();
+    o.offset = Math.min(m.offset, o.maxOffset()); if (m.offset >= o.maxOffset() - 5) o.fetchOlder();
+    const t = o.sym.replace("USDT", "") + " PERP  ⇅";
+    if (t !== ctitleTxt) document.getElementById("ctitle").textContent = ctitleTxt = t;
+    ctx = ctx2; try { drawChart(o, W2, H2, "cmp"); } finally { ctx = ctx1; }
+  } else if (cfg.compare) { ctx = ctx2; try { drawCompare(); } finally { ctx = ctx1; } }
 }
-function drawMain() {
-  const ch = cur(); ctx.font = FONT; ctx.lineWidth = 1;
+function drawChart(ch, W, H, which) {                   // which: main = 위 차트, cmp = 아래 칸 (같이 보기)
+  ctx.font = FONT; ctx.lineWidth = 1;
   rect(0, 0, W, H, "#000");
-  if (!ch.candles.length) { text(ch.status, W / 2, H / 2, DIM, "center"); map = null; return; }
+  if (!ch.candles.length) { text(ch.status, W / 2, H / 2, DIM, "center"); if (which === "main") map = null; return; }
   const view = cfg.view, n = ch.candles.length, emptyR = Math.max(0, -ch.offset);
   const end = Math.min(n, n - ch.offset), cnt = Math.max(0, view - emptyR), start = Math.max(0, end - cnt);
   const vis = cnt ? ch.candles.slice(start, end) : [];
@@ -472,10 +518,10 @@ function drawMain() {
   const right = 70, top = 24, pw = W - right, bot = H - 20;
   const rng = vis.length ? vis : ch.candles.slice(-1);
   let hi = -Infinity, lo = Infinity; for (const k of rng) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
-  [lo, hi] = yScaled(lo, hi, "main");
+  [lo, hi] = yScaled(lo, hi, which);
   const span = (hi - lo) || 1, y = p => bot - (p - lo) / span * (bot - top);
   const step = (pw - PAD_R) / view, body = Math.max(1, step * 0.6), slot0 = view - emptyR - vis.length;
-  map = { lo, span, top, bot, pw, step, slot0, vis, t0 };
+  if (which === "main") map = { lo, span, top, bot, pw, step, slot0, vis, t0 };
   for (const fr of [0, 0.5, 1]) { const p = lo + span * fr; line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 5, y(p), DIM); }
   // 구름대
   if (cfg.cloud) {
@@ -507,10 +553,17 @@ function drawMain() {
   // 다이아
   if (cfg.dia) {
     const key = [cfg.interval, n, n > 1 ? ch.candles[n - 2][0] : 0, ch.candles[0][0]].join();
-    if (key !== ch.diaKey) { ch.dia = calcDiamonds(ch.candles, cfg.interval); ch.diaKey = key; }
+    if (key !== ch.diaKey) { [ch.dia, ch.diaLive] = calcDiamonds(ch.candles, cfg.interval); ch.diaKey = key; ch.diaNow = null; }
+    const lastK = ch.candles[n - 1];
     vis.forEach((k, i) => {
-      const kind = ch.dia.get(k[0]); if (!kind) return;
-      const cx = (i + slot0) * step + step / 2, s = DIA_SIZE[kind];
+      let hit = ch.dia.get(k[0]);
+      if (k === lastK && ch.diaLive) {                      // 진행 중 봉: 가격이 바뀔 때만 다시 판단, 조건이 맞는 동안만 보임
+        const lk = k[2] + "," + k[3] + "," + k[4];
+        if (!ch.diaNow || ch.diaNow[0] !== lk) ch.diaNow = [lk, liveDiamond(ch.candles, cfg.interval, ch.diaLive)];
+        hit = ch.diaNow[1];
+      }
+      if (!hit) return;
+      const kind = hit[0], cx = (i + slot0) * step + step / 2, s = DIA_SIZE[hit[1]];
       let cy = kind !== "mag" ? y(k[3]) + s + 4 : y(k[2]) - s - 4; cy = Math.min(Math.max(cy, top), bot + 6);
       ctx.fillStyle = DIA_COLOR[kind]; ctx.beginPath(); ctx.moveTo(cx, cy - s); ctx.lineTo(cx + s, cy); ctx.lineTo(cx, cy + s); ctx.lineTo(cx - s, cy); ctx.fill();
     });
@@ -534,16 +587,16 @@ function drawMain() {
   if (start === 0 && ch.loadingOlder) text("◀ 불러오는 중…", 4, 6, DIM, "left", "top");
   line(0, bot + 4, pw, bot + 4, GRID);
   text(fmtTime(t0), 2, H - 8, DIM); text(fmtTime(t0 + (view - 1) * ms), pw - 2, H - 8, DIM, "right");
-  if (cfg.compare) {                                      // 비교 켜져 있으면 기준 시각 A 에 노란 점선
+  if (cfg.compare && which === "main") {                  // 비교 켜져 있으면 기준 시각 A 에 노란 점선
     const a = parseLocal(cfg.cmpA), k = Math.floor((a - t0) / ms);
     if (k >= 0 && k < view) { const cx = Math.round(k * step + step / 2); line(cx, top - 4, cx, bot + 4, CMP_LINE, [3, 3]); }
   }
   // 십자선 (비교 차트 위에 마우스가 있으면 같은 칸에 세로선만)
-  if (mouse && mouseOn === "cmp") {
+  if (mouse && mouseOn !== which) {
     const k = Math.min(Math.floor(Math.min(Math.max(mouse[0], 0), pw) / step), view - 1), cx = Math.round(k * step + step / 2);
     line(cx, 0, cx, H, CROSS, [1, 2]);
   }
-  if (mouse && mouseOn === "main") {
+  if (mouse && mouseOn === which) {
     let [mx, my] = mouse; mx = Math.min(Math.max(mx, 0), pw); my = Math.min(Math.max(my, top), bot);
     const k = Math.min(Math.floor(mx / step), view - 1), i = k - slot0, cx = k * step + step / 2;
     const hover = i >= 0 && i < vis.length ? vis[i] : null;
@@ -610,7 +663,6 @@ async function cmpFetch(key, s, e) {                     // 화면에 필요한�
   st.keys = [...st.rows.keys()].sort((a, b) => a - b);
   cmp.fetching = false; dirty = true;
 }
-let ctitleTxt = "";
 function drawCompare() {
   ctx.font = FONT; ctx.lineWidth = 1; rect(0, 0, W2, H2, "#000");
   const ch = cur(), iv = cfg.interval, ms = INTERVALS[iv], A = parseLocal(cfg.cmpA), B = parseLocal(cfg.cmpB);
@@ -687,11 +739,19 @@ cv.addEventListener("pointerdown", e => {
   const p = pos(e); pts.set(e.pointerId, p);
   if (pts.size === 2) {                                   // 두 손가락: 확대/축소 시작
     const [a, b] = [...pts.values()];
+    if (drag && drag.hold) clearTimeout(drag.hold);
     drag = { pinch: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, v0: cfg.view, cx: (a[0] + b[0]) / 2 };
   } else {
     drag = { x0: p[0], y0: p[1], o0: cur().offset, moved: false, touch: e.pointerType !== "mouse" };
     if (onAxis(p, which)) { drag.axis = which; drag.z0 = yz[which]; }   // 가격 칸: 위아래로 끌어 세로 확대/축소
     else if (!drag.touch) cv.classList.add("drag");
+    else {
+      const d = drag;
+      if (mouse && mouseOn === which) d.cross = [mouse[0], mouse[1]];   // 십자선이 켜져 있으면: 끌 때 십자선이 움직임
+      else d.hold = setTimeout(() => {                                    // 길게 누르면 그 자리에 십자선 켜고 따라오게
+        if (drag === d && !d.moved && !d.pinch) { mouse = [d.x0, d.y0]; mouseOn = which; d.cross = [d.x0, d.y0]; d.held = true; dirty = true; }
+      }, 380);
+    }
   }
 });
 cv.addEventListener("pointermove", e => {
@@ -705,6 +765,9 @@ cv.addEventListener("pointermove", e => {
   } else if (drag && drag.pinch && pts.size >= 2) {
     const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
     zoomTo(drag.v0 * drag.pinch / d, drag.cx); lastDrag = Date.now();
+  } else if (drag && drag.cross && !drag.pinch) {         // 십자선 옮기기 (손가락이 움직인 만큼)
+    if (Math.abs(p[0] - drag.x0) > 4 || Math.abs(p[1] - drag.y0) > 4) drag.moved = true;
+    if (drag.moved || drag.held) { mouse = [drag.cross[0] + p[0] - drag.x0, drag.cross[1] + p[1] - drag.y0]; mouseOn = which; lastDrag = Date.now(); }
   } else if (drag && !drag.pinch && map) {
     if (Math.abs(p[0] - drag.x0) > 4 || Math.abs(p[1] - drag.y0) > 4) drag.moved = true;
     if (drag.moved) { cur().setOffset(drag.o0 + Math.round((p[0] - drag.x0) / map.step)); lastDrag = Date.now(); }
@@ -715,7 +778,8 @@ cv.addEventListener("pointermove", e => {
 function pointerEnd(e) {
   const p = pos(e), was = drag;
   pts.delete(e.pointerId);
-  if (was && was.touch && !was.moved && !was.pinch) {    // 톡: 두 번이면 최신으로, 한 번이면 십자선 켜기/끄기
+  if (was && was.hold) clearTimeout(was.hold);
+  if (was && was.touch && !was.moved && !was.pinch && !was.held) {    // 톡: 두 번이면 최신으로, 한 번이면 십자선 켜기/끄기
     const now = Date.now();
     if (now - lastTap < 320) { goLatest(); mouse = null; lastTap = 0; }
     else { if (mouse && mouseOn === which) mouse = null; else { mouse = p; mouseOn = which; } lastTap = now; }
@@ -751,7 +815,8 @@ function paintButtons() {
   document.getElementById("b-cloud").classList.toggle("on", cfg.cloud);
   document.getElementById("b-dia").classList.toggle("on", cfg.dia);
   document.getElementById("b-vs").classList.toggle("on", cfg.compare);
-  wrapEl.classList.toggle("vs", cfg.compare);
+  document.getElementById("b-dual").classList.toggle("on", cfg.dual);
+  wrapEl.classList.toggle("vs", cfg.compare || cfg.dual);
   document.getElementById("title").textContent = cfg.sym.replace("USDT", "") + " PERP";
   for (const el of document.querySelectorAll(".coin")) el.classList.toggle("on", el.dataset.s === cfg.sym);
   dirty = true;
@@ -765,20 +830,29 @@ document.getElementById("title").onclick = () => setSym(SYMS[(SYMS.indexOf(cfg.s
 for (const el of document.querySelectorAll(".coin")) el.onclick = () => setSym(el.dataset.s);
 
 // VS: 위 = 지금 차트, 아래 = 과거 같은 흐름 비교
+const TOUCH = matchMedia("(pointer: coarse)").matches;
+const toField = v => TOUCH ? v.replace(" ", "T") : v;
 const ced = document.getElementById("ced"), cedA = document.getElementById("ced-a"), cedB = document.getElementById("ced-b"), cedHint = document.getElementById("ced-hint");
 function closeEditor() { ced.classList.remove("on"); }
+function setDual(on) {                                    // BTC·ETH 같이 보기 (VS 와 같은 아래 칸을 쓰므로 둘 중 하나만)
+  cfg.dual = on; if (on && cfg.compare) { cfg.compare = false; closeEditor(); }
+  save(); paintButtons(); resize();
+}
 function setCompare(on) {
-  cfg.compare = on; save();
+  cfg.compare = on; if (on) cfg.dual = false; save();
   if (!on) { closeEditor(); for (const s of SYMS) charts[s].offset = Math.max(charts[s].offset, -Math.floor(cfg.view / 3)); }   // 끄면 원래 제한으로
   paintButtons(); resize();
 }
 document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
-document.getElementById("cclose").onclick = () => setCompare(false);
-document.getElementById("ctitle").onclick = () => {        // 제목(날짜) 클릭 = 기준 날짜 바꾸기
+document.getElementById("b-dual").onclick = () => setDual(!cfg.dual);
+document.getElementById("cclose").onclick = () => cfg.dual ? setDual(false) : setCompare(false);
+document.getElementById("ctitle").onclick = () => {        // 제목(날짜) 클릭 = 기준 날짜 바꾸기 (같이 보기에서는 위·아래 코인 바꾸기)
+  if (cfg.dual) { setSym(other().sym); return; }
   if (ced.classList.contains("on")) { closeEditor(); return; }
-  cedA.value = cfg.cmpA; cedB.value = cfg.cmpB; cedA.classList.remove("bad"); cedB.classList.remove("bad");
-  cedHint.textContent = "YYYY-MM-DD HH:MM (내 기기 시간)"; cedHint.classList.remove("bad");
-  ced.classList.add("on"); cedA.focus(); cedA.select();
+  cedA.type = cedB.type = TOUCH ? "datetime-local" : "text";   // 터치: 숫자판 대신 날짜·시간 고르기
+  cedA.value = toField(cfg.cmpA); cedB.value = toField(cfg.cmpB); cedA.classList.remove("bad"); cedB.classList.remove("bad");
+  cedHint.textContent = TOUCH ? "날짜 칸을 눌러 날짜·시간을 고르세요 (내 기기 시간)" : "YYYY-MM-DD HH:MM (내 기기 시간)"; cedHint.classList.remove("bad");
+  ced.classList.add("on"); if (!TOUCH) { cedA.focus(); cedA.select(); }
 };
 function applyEditor() {
   const a = normalizeDate(cedA.value), b = normalizeDate(cedB.value);
@@ -802,7 +876,7 @@ function frame() {
       if (prevPx[s] != null && v !== prevPx[s]) el.className = "px " + (v > prevPx[s] ? "up" : "dn");
       el.textContent = fmt(v); prevPx[s] = v;
     }
-    if (lastPx[s] !== v) { charts[s].updateLive(v); lastPx[s] = v; if (s === cfg.sym) dirty = true; }
+    if (lastPx[s] !== v) { charts[s].updateLive(v); lastPx[s] = v; if (s === cfg.sym || cfg.dual) dirty = true; }
   }
   const d = new Date();
   if (d.getSeconds() !== lastSec) {                       // 1초마다: 시계 · 남은 시간 · 새 봉
@@ -813,6 +887,7 @@ function frame() {
   const f = funding[cfg.sym];
   if (f) { const t = `${f[0] >= 0 ? "+" : ""}${(f[0] * 100).toFixed(4)}%`; if (frEl.textContent !== t) { frEl.textContent = t; frEl.style.color = f[0] >= 0 ? UP : DN; } }
   const ch = cur(); ch.refresh(); if (cfg.cloud) ch.cloud.refresh();
+  if (cfg.dual) { const o = other(); o.refresh(); if (cfg.cloud) o.cloud.refresh(); }
 }
 function render() {
   if (dirty) { dirty = false; draw(); }
