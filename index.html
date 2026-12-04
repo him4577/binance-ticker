@@ -27,7 +27,11 @@
   .coin .sym { font-size:15px; font-weight:600; }
   .coin.on { border-bottom-color:var(--yl); } .coin.on .sym { color:var(--fg); }
   .px { font-size:13px; font-weight:500; font-variant-numeric:tabular-nums; min-width:62px; display:inline-block; }
-  .clock { color:var(--dim); font-variant-numeric:tabular-nums; margin-left:auto; align-self:center; font-size:12px; }
+  .clock { color:var(--dim); font-variant-numeric:tabular-nums; margin-left:auto; align-self:center; font-size:13px; display:flex; align-items:baseline; gap:6px; }
+  .clock .d { font-size:10.5px; }
+  .clock b { font-weight:inherit; }
+  .clock b.fl { animation:ckfl 1s ease-out; }               /* 바뀐 자리만 잠깐 밝아졌다가 부드럽게 원래 색으로 */
+  @keyframes ckfl { 0% { color:var(--dim); } 18% { color:var(--fg); } 100% { color:var(--dim); } }
   /* 큰 현재가 + 24시간 통계 */
   .stat { display:flex; gap:16px; padding:10px 16px; border-bottom:1px solid var(--line); align-items:flex-end; }
   .stat .l { flex:1 1 auto; min-width:0; }
@@ -110,8 +114,8 @@
     .chip { padding:3px 13px; font-size:12.5px; }
     #b-ohlc { display:none; }                /* 휴대폰: OHLC 는 항상 켜 둠 */
     #wrap { padding:0 4px 4px; min-height:200px; }
-    .clock { white-space:pre; text-align:right; font-size:11px; line-height:1.2; }
-    #cy-wrap { padding:2px 14px 8px 6px; } #px-CYCLE { display:none; } .tabs { gap:18px; padding:0 14px; }
+    .clock { font-size:12.5px; gap:5px; } .clock .d { font-size:10px; } .tabs .px { min-width:0; }
+    #cy-wrap { padding:2px 14px 8px 6px; } #px-CYCLE { display:none; } .tabs { gap:10px; padding:0 14px; }
     #cyc .head { padding:8px 12px 6px 10px; gap:6px; } #cyc .tools { padding:0; gap:1px; } #cyc .ivs .btn { padding:6px 9px; }
     #cy-leg .chip { padding:5px 5px; gap:5px; font-size:12px; }
     #wrap.vs { min-height:360px; }
@@ -145,7 +149,7 @@
   <div class="coin" data-s="BTCUSDT"><span class="sym">BTC</span><span class="px" id="px-BTCUSDT">…</span></div>
   <div class="coin" data-s="ETHUSDT"><span class="sym">ETH</span><span class="px" id="px-ETHUSDT">…</span></div>
   <div class="coin" id="tab-cyc"><span class="sym">Cycle</span><span class="px" id="px-CYCLE"></span></div>
-  <span class="clock" id="clock"></span>
+  <span class="clock" id="clock"><span class="t"><b></b>:<b></b>:<b></b></span><span class="d"><b></b>/<b></b></span></span>
 </div>
 <div class="stat">
   <div class="l">
@@ -1393,7 +1397,7 @@ ced.addEventListener("keydown", e => { if (e.key === "Enter") applyEditor(); els
 
 // ================= 화면 갱신 =================
 //  가격·시계는 초당 10번 확인, 차트는 바뀐 게 있을 때만 화면 주사율에 맞춰 바로 그림 (끌기·확대가 부드럽게)
-const clock = document.getElementById("clock"), frEl = document.getElementById("fr");
+const clock = document.getElementById("clock"), clockParts = [...clock.querySelectorAll("b")], frEl = document.getElementById("fr");
 const $ = id => document.getElementById(id), setT = (el, t) => { if (el.textContent !== t) el.textContent = t; };
 const fmtBig = v => v >= 1e9 ? (v / 1e9).toFixed(2) + "B" : v >= 1e6 ? (v / 1e6).toFixed(2) + "M" : v >= 1e3 ? (v / 1e3).toFixed(2) + "K" : v.toFixed(2);
 function paintStat() {                                    // 큰 현재가 · 등락률 · 마크 가격 · 24시간 고가/저가/거래량
@@ -1424,7 +1428,8 @@ function frame() {
   const d = new Date();
   if (d.getSeconds() !== lastSec) {                       // 1초마다: 시계 · 남은 시간 · 새 봉
     lastSec = d.getSeconds(); dirty = true;
-    clock.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}` + (IS_PHONE.matches ? "\n" : "   ") + `${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;   // 휴대폰은 탭 줄이 좁아 시각 아래에 월/일
+    const cv_ = [d.getHours(), d.getMinutes(), d.getSeconds(), d.getMonth() + 1, d.getDate()];   // 시 · 분 · 초 · 월 · 일: 바뀐 칸만 다시 쓰고 반짝임
+    clockParts.forEach((el, k) => { const v = pad(cv_[k]); if (el.textContent !== v) { const first = !el.textContent; el.textContent = v; if (!first) { el.classList.remove("fl"); void el.offsetWidth; el.classList.add("fl"); } } });
     for (const s of SYMS) if (latest[s] != null) charts[s].updateLive(+latest[s]);
   }
   const f = funding[cfg.sym];
