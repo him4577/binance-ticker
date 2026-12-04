@@ -201,7 +201,7 @@ function connect() {
     const d = JSON.parse(e.data).data;
     if (d.e === "markPriceUpdate") { funding[d.s] = [+d.r, +d.T]; }
     else if (d.e === "24hrTicker") stats[d.s] = { P: +d.P, h: +d.h, l: +d.l, v: +d.v, q: +d.q };
-    else latest[d.s] = d.p;
+    else { latest[d.s] = d.p; if (charts[d.s]) charts[d.s].addVol(+d.q, +d.T); }
   };
   ws.onclose = () => setTimeout(connect, 1000);
 }
@@ -490,6 +490,10 @@ class Chart {
       if (this.offset > 0) this.offset++;
     } else { last[2] = Math.max(last[2], price); last[3] = Math.min(last[3], price); last[4] = price; }
   }
+  addVol(q, T) {                                         // 체결될 때마다 진행 중 봉의 거래량에 더함 (30초마다 서버 값으로 보정)
+    const last = this.candles[this.candles.length - 1];
+    if (last && T >= last[0] && T < last[0] + INTERVALS[cfg.interval]) { last[5] += q; if (this.sym === cfg.sym) dirty = true; }
+  }
   maxOffset() { return Math.max(0, this.candles.length - cfg.view); }
   setOffset(v) {
     const minOff = cfg.compare ? -FREE_PAN : -Math.floor(cfg.view / 3);   // 비교 중이면 오른쪽(미래)으로 더 끌 수 있음
@@ -573,16 +577,19 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   const vis = cnt ? ch.candles.slice(start, end) : [];
   const ms = INTERVALS[cfg.interval];
   const t0 = ch.candles[end - 1][0] - (view - 1 - emptyR) * ms;
-  const right = 70, top = 24, pw = W - right, bot = H - 20;
+  // 차트 하나만 볼 때(BE·Past 꺼짐)는 아래에 거래량 막대 칸
+  const volH = which === "main" && !cfg.dual && !cfg.compare ? Math.max(44, Math.min(90, Math.round(H * 0.17))) : 0;
+  const right = 70, top = 24, pw = W - right, bot = H - 20 - volH, vBot = H - 20;
   const rng = vis.length ? vis : ch.candles.slice(-1);
   let hi = -Infinity, lo = Infinity; for (const k of rng) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
   [lo, hi] = yScaled(lo, hi, which);
+  if (ymap[which]) ymap[which].h = bot - top;
   const span = (hi - lo) || 1, y = p => bot - (p - lo) / span * (bot - top);
   const step = (pw - PAD_R) / view, body = Math.max(1, step * 0.6), slot0 = view - emptyR - vis.length;
   if (which === "main") map = { lo, span, top, bot, pw, step, slot0, vis, t0 };
   for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = lo + span * fr; line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
   const vs = vSlots(t0, view, ms, pw);
-  for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, bot + 4, GRID); }
+  for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, vBot + 4, GRID); }
   // 구름대
   if (cfg.cloud) {
     const cd = ch.cloud, price = ch.candles[n - 1][4], tLast = ch.candles[n - 1][0];
@@ -657,6 +664,23 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   }
   if (start === 0 && ch.loadingOlder) text("◀ 불러오는 중…", 4, top + 2, DIM, "left", "top");
   line(0, bot + 4, pw, bot + 4, GRID);
+  if (volH) {                                             // 거래량 막대 (오르면 초록, 내리면 빨강)
+    let vmax = 0; for (const k of vis) vmax = Math.max(vmax, k[5]);
+    const vTop = bot + 20, vh = vBot - vTop;
+    if (vmax > 0) {
+      ctx.globalAlpha = 0.6;
+      for (let i = 0; i < vis.length; i++) {
+        const k = vis[i], cx = (i + slot0) * step + step / 2, bh = Math.max(1, k[5] / vmax * vh);
+        rect(cx - body / 2, vBot - bh, cx + body / 2, vBot, k[4] >= k[1] ? UP : DN);
+      }
+      ctx.globalAlpha = 1;
+    }
+    const hv = mouse && mouseOn === which ? vis[Math.min(Math.floor(Math.min(Math.max(mouse[0], 0), pw) / step), view - 1) - slot0] : null;
+    const vk = hv || (vis.length ? vis[vis.length - 1] : null);
+    text("Vol", 4, bot + 12, DIM); if (vk) text(fmtBig(vk[5]), 28, bot + 12, vk[4] >= vk[1] ? UP : DN);
+    if (vmax > 0) text(fmtBig(vmax), pw + 6, vTop, DIM);
+    line(0, vBot + 4, pw, vBot + 4, GRID);
+  }
   timeLabels(vs, step, pw, H, i => fmtTime(t0 + i * ms));
   if (cfg.compare && which === "main") {                  // 비교 켜져 있으면 기준 시각 A 에 노란 점선
     const a = parseLocal(cfg.cmpA), k = Math.floor((a - t0) / ms);
@@ -750,7 +774,7 @@ function drawCompare() {
   const have = cs.filter(Boolean);
   if (!have.length) { text(cmp.fetching ? "불러오는 중…" : "이 구간 데이터가 없어요", W2 / 2, H2 / 2, DIM, "center"); return; }
   let hi = -Infinity, lo = Infinity; for (const k of have) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
-  [lo, hi] = yScaled(lo, hi, "cmp");
+  [lo, hi] = yScaled(lo, hi, "cmp"); if (ymap.cmp) ymap.cmp.h = bot - top;
   const span = (hi - lo) || 1, y = p => bot - (p - lo) / span * (bot - top), body = Math.max(1, step * 0.6);
   for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = lo + span * fr; line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
   const vs = vSlots(t0, view, ms, pw);
@@ -846,7 +870,7 @@ cv.addEventListener("pointermove", e => {
     if (drag.moved) {
       cur().setOffset(drag.o0 + Math.round((p[0] - drag.x0) / map.step)); lastDrag = Date.now();
       const ym = ymap[which];                               // 세로 배율을 바꾼 상태면 위아래로도 이동
-      if (yz[which] !== 1 && ym && drag.yo0 != null) yo[which] = drag.yo0 + (p[1] - drag.y0) / ((which === "main" ? H : H2) - 44) * ym.span / ym.m0;
+      if (yz[which] !== 1 && ym && drag.yo0 != null) yo[which] = drag.yo0 + (p[1] - drag.y0) / (ym.h || 1) * ym.span / ym.m0;
     }
     if (drag.touch && drag.moved) mouse = null;           // 끄는 동안 십자선 숨김
   }
