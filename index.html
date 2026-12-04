@@ -79,12 +79,13 @@
   .ed .btns { grid-column:1 / 3; display:flex; justify-content:flex-end; gap:6px; }
   .ed .b { cursor:pointer; padding:5px 12px; border-radius:4px; background:#2b3139; color:var(--fg); }
   .ed .b.ok { background:var(--fg); color:#181a20; font-weight:600; }
-  /* 당겨서 새로 고침 (휴대폰: 위쪽 가격·버튼 영역을 아래로 끌기) */
-  #ptr { position:fixed; left:50%; top:0; width:32px; height:32px; border-radius:50%; background:#2b3139; opacity:0; z-index:60; pointer-events:none; transform:translate(-50%,-44px); display:flex; align-items:center; justify-content:center; box-shadow:0 2px 8px rgba(0,0,0,.4); }
-  #ptr i { width:14px; height:14px; border:2px solid #848e9c; border-top-color:transparent; border-radius:50%; }
-  #ptr.go i { border-color:#eaecef; border-top-color:transparent; }
-  #ptr.spin i { animation:ptr .6s linear infinite; }
+  /* 당겨서 새로 고침 (휴대폰): 화면 전체가 손가락을 따라 내려오고, 위에 드러난 빈 곳에 새로 고침 표시 */
+  #ptr { position:fixed; left:50%; top:0; width:26px; height:26px; margin-left:-13px; opacity:0; z-index:60; pointer-events:none; color:#848e9c; }
+  #ptr svg { width:100%; height:100%; display:block; }
+  #ptr.go { color:#eaecef; }
+  #ptr.spin svg { animation:ptr .7s linear infinite; }
   @keyframes ptr { to { transform:rotate(360deg); } }
+  .ptr-back { transition:transform .22s ease-out; }
   /* 휴대폰 */
   @media (max-width: 640px), (pointer: coarse) {
     html, body { height:100%; overflow:hidden; overscroll-behavior:none; }
@@ -1255,28 +1256,43 @@ for (const s of SYMS) charts[s].reset();
 setInterval(frame, 100);
 requestAnimationFrame(render);
 // ================= 당겨서 새로 고침 (휴대폰) =================
-//  차트 밖(위쪽 가격·버튼 영역)을 아래로 끌었다 놓으면 전체를 새로 불러옴. 차트 위에서는 끌기가 차트 이동이라 제외
+//  차트 밖(위쪽 가격·버튼 영역)을 아래로 끌면 화면 전체가 따라 내려오고, 위에 드러난 곳에 화살표가 나옴
+//  충분히 끌었다 놓으면 화살표가 돌면서 전체를 새로 불러옴. 덜 끌고 놓으면 제자리로. 차트 위에서는 끌기가 차트 이동이라 제외
 (() => {
-  const el = document.createElement("div"); el.id = "ptr"; el.innerHTML = "<i></i>"; document.body.appendChild(el);
-  let y0 = null, x0 = 0, d = 0;
-  const set = v => { d = v; el.style.transform = `translate(-50%, ${Math.min(v, 120) * 0.6 - 44}px) rotate(${v * 3}deg)`; el.style.opacity = Math.min(1, v / 60); el.classList.toggle("go", v >= 80); };
+  const el = document.createElement("div"); el.id = "ptr";
+  el.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/></svg>';
+  document.body.appendChild(el);
+  const parts = () => [...document.querySelectorAll("body > .tabs, body > .stat, body > .head, body > #wrap")];
+  const HOLD = 60, TRIG = 64;                              // 놓았을 때 머무는 높이 · 새로 고침이 되는 당김 길이
+  let y0 = null, x0 = 0, d = 0, busy = false;
+  const set = (v, anim) => {
+    d = v;
+    const top = parseFloat(getComputedStyle(document.body).paddingTop) || 0;
+    for (const n of parts()) { n.classList.toggle("ptr-back", !!anim); n.style.transform = v ? `translateY(${v}px)` : ""; }
+    el.style.transition = anim ? "transform .22s ease-out, opacity .22s" : "";
+    el.style.transform = `translateY(${top + Math.max(v / 2 - 13, 4)}px) rotate(${Math.min(v / TRIG, 1) * 270}deg) scale(${0.6 + 0.4 * Math.min(v / TRIG, 1)})`;
+    el.style.opacity = Math.min(1, v / 40); el.classList.toggle("go", v >= TRIG);
+  };
   addEventListener("touchstart", e => {
     y0 = null;
-    if (e.touches.length !== 1 || e.target.closest("canvas, input, .ed")) return;
+    if (busy || e.touches.length !== 1 || e.target.closest("canvas, input, .ed")) return;
     y0 = e.touches[0].clientY; x0 = e.touches[0].clientX;
   }, { passive: true });
   addEventListener("touchmove", e => {
     if (y0 == null) return;
     const t = e.touches[0], dy = t.clientY - y0;
-    if (e.touches.length !== 1 || Math.abs(t.clientX - x0) > Math.max(30, dy)) { y0 = null; set(0); return; }   // 옆으로 끌면 취소
-    set(Math.max(0, dy));
+    if (e.touches.length !== 1 || (d === 0 && Math.abs(t.clientX - x0) > Math.max(24, dy))) { y0 = null; set(0, true); return; }   // 옆으로 끌면 취소
+    set(dy <= 0 ? 0 : Math.min(150, dy * 0.55));           // 끌수록 조금씩 덜 따라옴
   }, { passive: true });
-  addEventListener("touchend", () => {
-    if (y0 != null && d >= 80) { el.classList.add("spin"); el.style.transform = "translate(-50%, 24px)"; setTimeout(() => location.reload(), 200); }
-    else set(0);
-    y0 = null;
-  });
-  addEventListener("touchcancel", () => { y0 = null; set(0); });
+  const end = () => {
+    if (y0 == null) return; y0 = null;
+    if (d >= TRIG) {
+      busy = true; set(HOLD, true);
+      el.style.transform = el.style.transform.replace(/rotate\([^)]*\)/, "rotate(0deg)"); el.classList.add("spin", "go"); el.style.opacity = 1;
+      setTimeout(() => location.reload(), 450);
+    } else set(0, true);
+  };
+  addEventListener("touchend", end); addEventListener("touchcancel", () => { if (y0 != null) { y0 = null; set(0, true); } });
 })();
 </script>
 </body>
