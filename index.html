@@ -39,7 +39,7 @@
   /* 오른쪽: 펀딩비(크게) + 24시간 통계 4줄(작게, 한 묶음) — 아랫줄은 왼쪽 Spot 줄과 맞춤 */
   .stat .r { display:flex; flex-direction:column; gap:7px; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .fund { display:flex; justify-content:space-between; gap:10px; font-size:12.5px; font-weight:500; }
-  .s24 { display:grid; grid-template-columns:auto auto; gap:2px 12px; font-size:10.5px; line-height:1.2; }
+  .s24 { display:grid; grid-template-columns:auto auto; justify-content:end; gap:2px 12px; font-size:10.5px; line-height:1.2; }
   .s24 span:nth-child(even) { text-align:right; font-weight:500; }
   /* 봉 고르기 + 표시 켜고 끄기 */
   .head { display:flex; align-items:center; gap:6px 14px; padding:6px 12px; flex-wrap:wrap; font-size:13px; white-space:nowrap; }
@@ -162,8 +162,7 @@ const CMP_DEFAULT = { ver: 2, a: "2026-11-27 23:30", b: "2022-06-07 09:15" };   
 if (cfg.cmpVer !== CMP_DEFAULT.ver) { cfg.cmpA = CMP_DEFAULT.a; cfg.cmpB = CMP_DEFAULT.b; cfg.cmpVer = CMP_DEFAULT.ver; }   // 이미 저장된 휴대폰도 한 번 새 기준으로
 const save = () => { try { localStorage.setItem("bticker", JSON.stringify(cfg)); } catch (e) {} };
 
-const fmt = p => p >= 1000 ? p.toLocaleString("en-US", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-                           : p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmt = p => p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });   // 항상 소수 2자리
 const pad = n => String(n).padStart(2, "0");
 function fmtTime(ms) {
   const d = new Date(ms);
@@ -546,10 +545,12 @@ function line(x1, y1, x2, y2, col, dash) { ctx.strokeStyle = col; ctx.setLineDas
 function rect(x1, y1, x2, y2, col) { ctx.fillStyle = col; ctx.fillRect(x1, y1, x2 - x1, y2 - y1); }
 
 // 세로 배율: 오른쪽 가격 칸을 위아래로 끌면 바뀜 (1 = 자동, 클수록 납작, 작을수록 길쭉) · 더블클릭/두 번 톡이면 1로
-const yz = { main: 1, cmp: 1 };
+//  세로 배율을 바꾼 뒤에는 차트를 끌면 위아래로도 움직임 (yo = 가운데 가격을 옮긴 비율)
+const yz = { main: 1, cmp: 1 }, yo = { main: 0, cmp: 0 }, ymap = {};
 function yScaled(lo, hi, which) {
   const z = yz[which]; if (z === 1) return [lo, hi];
-  const mid = (hi + lo) / 2, half = Math.max((hi - lo) / 2, mid * 1e-5) * z;
+  const m0 = (hi + lo) / 2, half = Math.max((hi - lo) / 2, m0 * 1e-5) * z, mid = m0 * (1 + yo[which]);
+  ymap[which] = { span: 2 * half, m0 };
   return [mid - half, mid + half];
 }
 function draw() {
@@ -794,7 +795,7 @@ function drawCompare() {
 let drag = null, lastDrag = 0, lastTap = 0;
 const pts = new Map();                                   // 화면에 닿아 있는 손가락
 const pos = e => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-function goLatest() { cur().offset = 0; cfg.view = CANDLES; yz.main = yz.cmp = 1; save(); dirty = true; }
+function goLatest() { cur().offset = 0; cfg.view = CANDLES; yz.main = yz.cmp = 1; yo.main = yo.cmp = 0; save(); dirty = true; }
 const onAxis = (p, which) => map && p[0] > (which === "main" ? W : W2) - 70;   // 오른쪽 가격 칸
 function zoomTo(nv, anchorX) {
   const ch = cur(); if (!ch.candles.length) return;
@@ -813,7 +814,7 @@ cv.addEventListener("pointerdown", e => {
     if (drag && drag.hold) clearTimeout(drag.hold);
     drag = { pinch: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, v0: cfg.view, cx: (a[0] + b[0]) / 2 };
   } else {
-    drag = { x0: p[0], y0: p[1], o0: cur().offset, moved: false, touch: e.pointerType !== "mouse" };
+    drag = { x0: p[0], y0: p[1], o0: cur().offset, yo0: yo[which], moved: false, touch: e.pointerType !== "mouse" };
     if (onAxis(p, which)) { drag.axis = which; drag.z0 = yz[which]; }   // 가격 칸: 위아래로 끌어 세로 확대/축소
     else if (!drag.touch) cv.classList.add("drag");
     else {
@@ -841,7 +842,11 @@ cv.addEventListener("pointermove", e => {
     if (drag.moved || drag.held) { mouse = [drag.cross[0] + p[0] - drag.x0, drag.cross[1] + p[1] - drag.y0]; mouseOn = which; lastDrag = Date.now(); }
   } else if (drag && !drag.pinch && map) {
     if (Math.abs(p[0] - drag.x0) > 4 || Math.abs(p[1] - drag.y0) > 4) drag.moved = true;
-    if (drag.moved) { cur().setOffset(drag.o0 + Math.round((p[0] - drag.x0) / map.step)); lastDrag = Date.now(); }
+    if (drag.moved) {
+      cur().setOffset(drag.o0 + Math.round((p[0] - drag.x0) / map.step)); lastDrag = Date.now();
+      const ym = ymap[which];                               // 세로 배율을 바꾼 상태면 위아래로도 이동
+      if (yz[which] !== 1 && ym && drag.yo0 != null) yo[which] = drag.yo0 + (p[1] - drag.y0) / ((which === "main" ? H : H2) - 44) * ym.span / ym.m0;
+    }
     if (drag.touch && drag.moved) mouse = null;           // 끄는 동안 십자선 숨김
   }
   dirty = true;
@@ -856,7 +861,7 @@ function pointerEnd(e) {
     else { if (mouse && mouseOn === which) mouse = null; else { mouse = p; mouseOn = which; } lastTap = now; }
   }
   if (pts.size === 0) { drag = null; cv.classList.remove("drag"); }
-  else if (was && was.pinch) { const q = [...pts.values()][0]; drag = { x0: q[0], y0: q[1], o0: cur().offset, moved: true, touch: true }; }
+  else if (was && was.pinch) { const q = [...pts.values()][0]; drag = { x0: q[0], y0: q[1], o0: cur().offset, yo0: yo[which], moved: true, touch: true }; }
   dirty = true;
 }
 cv.addEventListener("pointerup", pointerEnd);
