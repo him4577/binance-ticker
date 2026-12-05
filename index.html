@@ -765,17 +765,23 @@ const cv = document.getElementById("cv"), ctx1 = cv.getContext("2d");
 const cv2 = document.getElementById("cv2"), ctx2 = cv2.getContext("2d"), wrapEl = document.getElementById("wrap");
 let ctitleTxt = "";
 let ctx = ctx1;                                           // 그리기 도우미가 쓰는 캔버스 (메인 / 비교)
+let drawn = false, inDraw = false;                        // 한 번이라도 그렸는지 / 지금 그리는 중인지
 let DPR = 1, W = 0, H = 0, W2 = 0, H2 = 0, mouse = null, mouseOn = "main", map = null, dirty = true;
 function resize() {
   const dpr = DPR = Math.min(window.devicePixelRatio || 1, 2), r = cv.getBoundingClientRect();   // 아이폰 3배 화면도 2배로 (선명함은 비슷, 그리기 양 절반)
   W = Math.max(200, Math.floor(r.width)); H = Math.max(120, Math.floor(r.height));
-  cv.width = W * dpr; cv.height = H * dpr; ctx1.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // 캔버스 크기를 다시 넣으면 그림이 지워짐 → 크기가 실제로 바뀐 때만 넣고, 넣었으면 그 자리에서 바로 다시 그림
+  //  (전에는 크기가 같아도 매번 지우고 다음 화면에서야 그려서, 주소창이 움직이거나 앱에 돌아올 때 한 번씩 깜빡였음)
+  let wiped = false;
+  const fit = (c, w, h) => { if (c.width !== (w * dpr | 0) || c.height !== (h * dpr | 0)) { c.width = w * dpr; c.height = h * dpr; wiped = true; } };
+  fit(cv, W, H); ctx1.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (cfg.compare || cfg.dual) {
     const r2 = cv2.getBoundingClientRect();
     W2 = Math.max(200, Math.floor(r2.width)); H2 = Math.max(120, Math.floor(r2.height));
-    cv2.width = W2 * dpr; cv2.height = H2 * dpr; ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    fit(cv2, W2, H2); ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   dirty = true;
+  if (wiped && drawn && !inDraw && !cfg.cyc) { dirty = false; draw(); }
 }
 window.addEventListener("resize", () => { resize(); if (typeof moveSliders === "function") moveSliders(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) resize(); });   // 다른 앱에 갔다 돌아오면 캔버스를 다시 맞춤
@@ -852,8 +858,9 @@ function drawFade() {
 function draw() {
   // 아이폰은 캔버스를 스스로 초기화하는 일이 있음 (몇 분 켜 두거나 다른 앱에 다녀오면) → 배율이 풀려 차트가 1/4 크기로 그려짐
   // 그릴 때마다 크기·배율을 다시 맞춰 둠
-  if (cv.width !== (W * DPR | 0) || cv.height !== (H * DPR | 0) || ((cfg.compare || cfg.dual) && (cv2.width !== (W2 * DPR | 0) || cv2.height !== (H2 * DPR | 0)))) resize();
+  if (cv.width !== (W * DPR | 0) || cv.height !== (H * DPR | 0) || ((cfg.compare || cfg.dual) && (cv2.width !== (W2 * DPR | 0) || cv2.height !== (H2 * DPR | 0)))) { inDraw = true; try { resize(); } finally { inDraw = false; } }
   for (const c of [ctx1, ctx2]) { c.setTransform(DPR, 0, 0, DPR, 0, 0); c.globalAlpha = 1; c.setLineDash([]); }
+  drawn = true;
   ctx = ctx1; drawChart(cur(), W, H, "main");
   if (cfg.dual) {                                         // 같이 보기: 아래 칸에 다른 코인을 같은 봉·같은 위치로
     const o = other(), m = cur();
@@ -892,7 +899,7 @@ function drawPos(ch, y, top, bot, pw, W) {
     }
   }
   if (ey >= top && ey <= bot) dash(ey, sc);
-  tags(cy, [[fmtU(pnl), pc, true]]); tagR(cy, fmt(p.entry), sc, false);
+  tags(cy, [[String(+p.qty), sc, false], [fmtU(pnl), pc, true]]); tagR(cy, fmt(p.entry), sc, false);
   ctx.font = FONT;
 }
 function drawChart(ch, W, H, which) {                   // which: main = 위 차트, cmp = 아래 칸 (같이 보기)
