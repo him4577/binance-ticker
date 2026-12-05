@@ -1531,7 +1531,7 @@ function frame() {
 }
 let lastFrameT = 0;
 // ================= Cycle Low Multiple (Cycle 탭) =================
-//  가격을 비트코인 반감기 기준 구간(앞뒤 반감기의 한가운데 ~ 한가운데, 첫 구간은 반감기 700일 전부터)으로 나누고,
+//  가격을 비트코인 반감기 기준 구간(구간마다 반감기 700일 전 ~ 700일 후)으로 나누고,
 //  날마다 '그 구간의 가장 낮은 가격의 몇 배인가'를 그림. 가로 = 반감기에서 며칠, 세로 = 배수(로그). 이더도 같은 구간으로 나눔
 //  어제까지의 일봉 종가는 아래 표에 넣어 둠 → 켤 때는 그 뒤 며칠만 현물에서 1번 받아 옴 (5분에 한 번)
 //  조작은 가격 차트와 같음: 끌기 = 이동(여운), 휠·두 손가락 = 그 지점 기준 확대/축소, 오른쪽 숫자 칸 끌기 = 세로 배율,
@@ -1542,7 +1542,7 @@ const CY_SRC = {                                          // d0 = 표의 첫날 
 };
 const CY_HALV = ["2012-11-28", "2016-07-09", "2020-05-11", "2024-04-20", "2028-04-17"].map(d => Date.parse(d) / 864e5);   // 마지막은 예상일
 const CY_COL = ["#e040f8", "#00b8d0", "#f89800", "#00e070", "#eeeeee"];      // 구름대 색 (4h·1h·15m·5m·1m)
-const CY_MIN = -760, CY_MAX = 760, CY_X0 = -770, CY_SPAN0 = 1600, CY_SMAX = 2000;   // 처음 화면은 양옆에 조금 여백
+const CY_WIN = 700, CY_MIN = -760, CY_MAX = 760, CY_X0 = -735, CY_SPAN0 = 1470, CY_SMAX = 2000;   // 처음 화면은 양옆에 조금 여백
 const cv3 = document.getElementById("cv3"), ctx3 = cv3.getContext("2d");
 const cy = { st: {}, eras: [], mouse: null, dirty: true, geo: null };
 const cyV = { x0: CY_X0, x1: CY_X0 + CY_SPAN0, yz: 1, yo: 0, vx: 0, vy: 0, zoom: null };
@@ -1557,8 +1557,7 @@ function cyCalc() {
   if (spotPx[sym] && n > src.px.length) px[n - 1] = spotPx[sym];           // 오늘 칸은 지금 현물 가격으로
   for (let k = 0; k < CY_HALV.length; k++) {
     const h = CY_HALV[k];
-    const a = k ? Math.floor((CY_HALV[k - 1] + h) / 2) : h - 700;
-    const b = k + 1 < CY_HALV.length ? Math.floor((h + CY_HALV[k + 1]) / 2) : 1e9;
+    const a = h - CY_WIN, b = h + CY_WIN + 1;               // 원본과 같게: 모든 구간이 반감기 700일 전 ~ 700일 후 (왼쪽·오른쪽 끝이 같은 자리)
     const i0 = Math.max(0, a - d0), i1 = Math.min(n, b - d0);
     if (i1 <= i0) continue;
     let lo = Infinity, loI = i0, hi = 0;
