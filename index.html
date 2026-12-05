@@ -102,6 +102,25 @@
   .ed .btns { grid-column:1 / 3; display:flex; justify-content:flex-end; gap:6px; }
   .ed .b { cursor:pointer; padding:5px 12px; border-radius:4px; background:#2b3139; color:var(--fg); }
   .ed .b.ok { background:var(--fg); color:#181a20; font-weight:600; }
+  /* 내 포지션: 가로선 세 개 버튼 → 입력 창 */
+  #b-pos { margin-left:auto; display:inline-flex; align-items:center; padding-top:6px; padding-bottom:6px; }
+  #pos { display:none; position:fixed; z-index:41; right:12px; top:150px; width:240px; flex-direction:column; gap:8px; background:#1e2329; border:1px solid #474d57; border-radius:10px; padding:12px 14px; font-size:13px; }
+  #pos.on { display:flex; }
+  #pos .grip { display:none; }
+  #pos-bg { display:none; position:fixed; inset:0; z-index:40; } #pos.on + #pos-bg { display:block; }
+  #pos .seg { display:grid; grid-template-columns:1fr 1fr; gap:3px; background:#2b3139; border-radius:7px; padding:3px; }
+  #pos .seg span { text-align:center; padding:6px 0; border-radius:5px; cursor:pointer; color:var(--dim); font-weight:600; user-select:none; transition:background .13s, color .13s; }
+  #pos .seg span.on { background:#181a20; color:var(--fg); }
+  #pos-side span.on[data-v="L"] { background:var(--up); color:#fff; } #pos-side span.on[data-v="S"] { background:var(--dn); color:#fff; }
+  #pos .row { display:flex; align-items:center; gap:8px; }
+  #pos .lb { color:var(--dim); flex:0 0 52px; }
+  #pos input { font:inherit; flex:1 1 auto; min-width:0; background:#2b3139; color:var(--fg); border:1px solid #474d57; border-radius:5px; padding:6px 8px; outline:none; text-align:right; font-variant-numeric:tabular-nums; }
+  #pos input:focus { border-color:var(--dim); } #pos input.bad { border-color:var(--dn); }
+  #pos .out { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; font-variant-numeric:tabular-nums; padding:2px 0; }
+  #pos .out span:nth-child(odd) { color:var(--dim); } #pos .out span:nth-child(even) { text-align:right; font-weight:600; }
+  #pos .btns { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  #pos .b { cursor:pointer; padding:7px 0; text-align:center; border-radius:5px; background:#2b3139; color:var(--fg); user-select:none; }
+  #pos .b.ok { background:var(--fg); color:#181a20; font-weight:600; }
   /* 당겨서 새로 고침 (휴대폰): 화면 전체가 손가락을 따라 내려오고, 위에 드러난 빈 곳에 새로 고침 표시 */
   #ptr { position:fixed; left:50%; top:0; width:18px; height:18px; margin-left:-9px; opacity:0; z-index:60; pointer-events:none; }
   #ptr svg { width:100%; height:100%; display:block; overflow:visible; }
@@ -162,6 +181,13 @@
     .ed .btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px; }
     .ed .b { padding:11px 0; text-align:center; font-size:15px; border-radius:8px; }
     .ed.on + .edbg { display:block; position:fixed; inset:0; z-index:40; }
+    #pos { left:0; right:0; bottom:0; top:auto !important; width:auto; border:0; border-radius:16px 16px 0 0; padding:8px 16px calc(env(safe-area-inset-bottom, 0px) + 16px); font-size:14px; gap:9px; }
+    #pos.on { animation:edup .15s ease; }
+    #pos .grip { display:block; width:44px; height:4px; border-radius:2px; background:#474d57; margin:0 auto 4px; }
+    #pos .seg span { padding:9px 0; }
+    #pos input { font-size:16px; min-height:44px; box-sizing:border-box; border-radius:8px; border-color:#2b3139; background:transparent; }
+    #pos .b { padding:11px 0; font-size:15px; border-radius:8px; }
+    #b-pos { padding-left:11px; padding-right:11px; }
   }
   @media (max-width: 360px) { .big { font-size:26px; } .s24 { font-size:9.5px; } }
   /* 홈 화면 앱으로 열었을 때: 위 상태바(시계·배터리)와 그 아래 어두운 그라데이션을 피해서 아래로 */
@@ -203,6 +229,7 @@
     <span class="chip" id="b-dia">Diamond</span>
     <span class="chip" id="b-dual" title="BTC·ETH 같이 보기">BE</span>
     <span class="chip vs" id="b-vs" title="과거 같은 흐름과 비교">PAST</span>
+    <span class="chip" id="b-pos" title="내 포지션"><svg viewBox="0 0 14 10" width="14" height="10"><path d="M1 1h12M1 5h12M1 9h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg></span>
   </span>
 </div>
 <div id="wrap">
@@ -222,6 +249,17 @@
     <div class="edbg" id="ced-bg"></div>
   </div>
 </div>
+<div id="pos">
+  <span class="grip"></span>
+  <div class="seg" id="pos-sym"><span data-v="BTCUSDT">BTC</span><span data-v="ETHUSDT">ETH</span></div>
+  <div class="seg" id="pos-side"><span data-v="L">Long</span><span data-v="S">Short</span></div>
+  <div class="row"><span class="lb">Entry</span><input id="pos-entry" inputmode="decimal" autocomplete="off"></div>
+  <div class="row"><span class="lb">Size</span><input id="pos-qty" inputmode="decimal" autocomplete="off"></div>
+  <div class="row"><span class="lb">USDT</span><input id="pos-usdt" inputmode="decimal" autocomplete="off"></div>
+  <div class="out"><span>PnL</span><span id="pos-pnl">–</span><span>Liq.</span><span id="pos-liq">–</span></div>
+  <div class="btns"><span class="b" id="pos-clear">Clear</span><span class="b ok" id="pos-apply">Apply</span></div>
+</div>
+<div id="pos-bg"></div>
 <div id="cyc">
   <div class="stat">
     <div class="l">
@@ -821,6 +859,34 @@ function draw() {
   } else if (cfg.compare) { ctx = ctx2; try { drawCompare(); } finally { ctx = ctx1; } }
   if (fade) drawFade();
 }
+// ================= 내 포지션 (진입가 · 수량 · 보유 USDT → 손익 · 청산가) =================
+const LIQ = "#ff8a3d", MMR = { BTCUSDT: 0.004, ETHUSDT: 0.005 };   // 유지증거금률: 바이낸스 첫 구간
+function posOf(sym) { const p = cfg.pos && cfg.pos[sym]; return p && p.entry > 0 && p.qty > 0 ? p : null; }
+function posPnl(p, now) { return (now - p.entry) * p.qty * (p.side === "S" ? -1 : 1); }
+function posLiq(sym, p) {                                 // 보유 USDT 가 다 깎여 유지증거금만 남는 가격
+  const m = MMR[sym] || 0.005, u = p.usdt; if (!(u > 0)) return null;
+  const v = p.side === "S" ? (p.entry * p.qty + u) / (p.qty * (1 + m)) : (p.entry * p.qty - u) / (p.qty * (1 - m));
+  return v > 0 ? v : null;
+}
+const fmtU = v => (v >= 0 ? "+" : "−") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function drawPos(ch, y, top, bot, pw, W) {
+  const p = posOf(ch.sym); if (!p) return;
+  const now = ch.candles[ch.candles.length - 1][4], pnl = posPnl(p, now), col = pnl >= 0 ? UP : DN;
+  const tagL = (t, yy, c) => { const tw = ctx.measureText(t).width; rrect(4.5, yy - 8.5, 16.5 + tw, yy + 8.5, 3, BGC, c); text(t, 10.5, yy + 0.5, c); };
+  const tagR = (t, yy, c) => { rect(pw + 1, yy - 9, W, yy + 9, BGC); rrect(pw + 2.5, yy - 8.5, W - 1.5, yy + 8.5, 3, BGC, c); text(t, pw + 7, yy + 0.5, FG); };
+  const liq = posLiq(ch.sym, p);
+  const ey = Math.round(y(p.entry)), cy = Math.min(Math.max(ey, top + 9), bot - 9);   // 화면 밖이면 선 없이 가장자리에 표만
+  if (liq) {
+    const ly = Math.round(y(liq));
+    if (ly >= top && ly <= bot) {                           // 진입가와 붙어 있으면 표만 비켜서 (선은 제자리)
+      const ty = Math.abs(ly - cy) < 19 ? cy + (liq < p.entry ? 19 : -19) : ly;
+      line(0, ly, pw, ly, LIQ, [4, 3]); tagL("Liq.", ty, LIQ); tagR(fmt(liq), ty, LIQ);
+    }
+  }
+  if (ey >= top && ey <= bot) line(0, ey, pw, ey, col, [4, 3]);
+  tagL(`${p.side === "S" ? "Short" : "Long"} ${+p.qty}   ${fmtU(pnl)}` + (p.usdt > 0 ? ` (${fmtU(pnl / p.usdt * 100)}%)` : ""), cy, col);
+  tagR(fmt(p.entry), cy, col);
+}
 function drawChart(ch, W, H, which) {                   // which: main = 위 차트, cmp = 아래 칸 (같이 보기)
   ctx.font = FONT; ctx.lineWidth = 1;
   rect(0, 0, W, H, BGC);
@@ -910,6 +976,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     }
   }
   ctx.restore();
+  drawPos(ch, y, top, bot, pw, W);                        // 내 포지션: 진입가(손익) 선 · 청산가 선
   // 현재가 선 (마지막 캔들 색: 오르면 초록, 내리면 빨강) · 가격표 · 남은 시간
   const last = vis.length ? vis[vis.length - 1] : ch.candles[n - 1];
   if (ch.offset - fo <= 0) {
@@ -1412,6 +1479,7 @@ function paintButtons() {
   document.getElementById("b-vs").classList.toggle("on", cfg.compare);
   document.getElementById("b-dual").classList.toggle("on", cfg.dual);
   document.getElementById("b-log").classList.toggle("on", cfg.log);
+  document.getElementById("b-pos").classList.toggle("on", !!posOf(cfg.sym));
   wrapEl.classList.toggle("vs", cfg.compare || cfg.dual);
   document.getElementById("title").textContent = cfg.sym;
   document.getElementById("s-base").textContent = cfg.sym.replace("USDT", "");
@@ -1451,6 +1519,35 @@ function setCompare(on) {
   paintButtons(); resize();
 }
 document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
+{ // 내 포지션 입력 창
+  const el = document.getElementById("pos"), $ = id => document.getElementById(id), ins = ["entry", "qty", "usdt"].map(k => $("pos-" + k));
+  let sym = "BTCUSDT", side = "L";
+  const num = i => parseFloat(i.value.replace(/,/g, ""));
+  const read = () => ({ side, entry: num(ins[0]), qty: num(ins[1]), usdt: num(ins[2]) || 0 });
+  const paint = () => {
+    for (const b of $("pos-sym").children) b.classList.toggle("on", b.dataset.v === sym);
+    for (const b of $("pos-side").children) b.classList.toggle("on", b.dataset.v === side);
+    const p = read(), ok = p.entry > 0 && p.qty > 0, now = +latest[sym], pe = $("pos-pnl");
+    const pnl = ok && now ? posPnl(p, now) : null, liq = ok ? posLiq(sym, p) : null;
+    pe.textContent = pnl == null ? "–" : fmtU(pnl) + (p.usdt > 0 ? ` (${fmtU(pnl / p.usdt * 100)}%)` : ""); pe.style.color = pnl == null ? "" : pnl >= 0 ? UP : DN;
+    $("pos-liq").textContent = liq ? fmt(liq) : "–";
+  };
+  const fill = () => { const p = (cfg.pos || {})[sym] || {}; side = p.side || "L"; ins[0].value = p.entry || ""; ins[1].value = p.qty || ""; ins[2].value = p.usdt || ""; for (const i of ins) i.classList.remove("bad"); paint(); };
+  const close = () => { el.classList.remove("on"); for (const i of ins) i.blur(); };
+  $("b-pos").onclick = () => { sym = cfg.sym; fill(); el.style.top = Math.round($("b-pos").getBoundingClientRect().bottom + 6) + "px"; el.classList.add("on"); };
+  $("pos-bg").onclick = close;
+  $("pos-sym").onclick = e => { const v = e.target.dataset.v; if (v && v !== sym) { sym = v; fill(); } };
+  $("pos-side").onclick = e => { const v = e.target.dataset.v; if (v) { side = v; paint(); } };
+  for (const i of ins) i.oninput = () => { i.classList.remove("bad"); paint(); };
+  const apply = () => {
+    const p = read(); ins[0].classList.toggle("bad", !(p.entry > 0)); ins[1].classList.toggle("bad", !(p.qty > 0));
+    if (!(p.entry > 0 && p.qty > 0)) return;
+    cfg.pos = Object.assign({}, cfg.pos, { [sym]: p }); save(); close(); paintButtons();
+  };
+  $("pos-apply").onclick = apply;
+  $("pos-clear").onclick = () => { const o = Object.assign({}, cfg.pos); delete o[sym]; cfg.pos = o; save(); close(); paintButtons(); };
+  el.addEventListener("keydown", e => { if (e.key === "Enter") apply(); else if (e.key === "Escape") close(); });
+}
 document.getElementById("b-dual").onclick = () => setDual(!cfg.dual);
 document.getElementById("cclose").onclick = () => cfg.dual ? setDual(false) : setCompare(false);
 document.getElementById("ctitle").onclick = () => {        // 제목(날짜) 클릭 = 기준 날짜 바꾸기 (같이 보기에서는 위·아래 코인 바꾸기)
