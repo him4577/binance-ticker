@@ -877,20 +877,22 @@ const fmtU = v => (v >= 0 ? "+" : "−") + Math.abs(v).toLocaleString("en-US", {
 function drawPos(ch, y, top, bot, pw, W) {
   const p = posOf(ch.sym); if (!p || p.off) return;
   const now = ch.candles[ch.candles.length - 1][4], pnl = posPnl(p, now), pc = pnl >= 0 ? UP : DN, sc = p.side === "S" ? DN : UP;
-  // 바이낸스처럼 왼쪽에 작은 표: [방향 수량](테두리) [손익](바탕) [가격](테두리) — 차트를 덜 가리게 작게
+  // 바이낸스처럼 왼쪽에 작은 표: 왼쪽에는 손익만 (바탕 = 벌면 초록·잃으면 빨강), 가격은 오른쪽 칸 (테두리 = 롱 초록·숏 빨강)
   ctx.font = POS_FONT;
   const tags = (yy, list) => { let x = 3.5; for (const [t, c, fill] of list) { const w = Math.ceil(ctx.measureText(t).width) + 9; rrect(x, yy - 7, x + w, yy + 7, 2, fill ? c : BGC, c); text(t, x + 4.5, yy + 0.5, fill ? (c === LIQ ? "#181a20" : "#fff") : c === LIQ ? LIQ : FG); x += w + 2; } };
+  const tagR = (yy, t, c, fill) => { rect(pw + 1, yy - 8, W, yy + 8, BGC); rrect(pw + 2.5, yy - 7, W - 1.5, yy + 7, 2, fill ? c : BGC, c); text(t, pw + 6.5, yy + 0.5, fill ? "#181a20" : FG); };   // 가격은 오른쪽 가격 칸에
   const dash = (yy, c) => { ctx.globalAlpha = .75; line(0, yy, pw, yy, c, [3, 3]); ctx.globalAlpha = 1; };
   const ey = Math.round(y(p.entry)), cy = Math.min(Math.max(ey, top + 8), bot - 8);   // 화면 밖이면 선 없이 가장자리에 표만
   const liq = posLiq(ch.sym, p);
   if (liq) {
     const ly = Math.round(y(liq));
     if (ly >= top && ly <= bot) {                           // 진입가와 붙어 있으면 표만 비켜서 (선은 제자리)
-      dash(ly, LIQ); tags(Math.abs(ly - cy) < 16 ? cy + (liq < p.entry ? 16 : -16) : ly, [["Liq.", LIQ, false], [fmt(liq), LIQ, true]]);
+      const ty = Math.abs(ly - cy) < 16 ? cy + (liq < p.entry ? 16 : -16) : ly;
+      dash(ly, LIQ); tags(ty, [["Liq.", LIQ, false]]); tagR(ty, fmt(liq), LIQ, true);
     }
   }
   if (ey >= top && ey <= bot) dash(ey, sc);
-  tags(cy, [[`${p.side === "S" ? "Short" : "Long"} ${+p.qty}`, sc, false], [fmtU(pnl) + (p.usdt > 0 ? ` (${fmtU(pnl / p.usdt * 100)}%)` : ""), pc, true], [fmt(p.entry), sc, false]]);
+  tags(cy, [[fmtU(pnl), pc, true]]); tagR(cy, fmt(p.entry), sc, false);
   ctx.font = FONT;
 }
 function drawChart(ch, W, H, which) {                   // which: main = 위 차트, cmp = 아래 칸 (같이 보기)
