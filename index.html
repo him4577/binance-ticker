@@ -114,6 +114,10 @@
   #pos-side span.on[data-v="L"] { background:var(--up); color:#fff; } #pos-side span.on[data-v="S"] { background:var(--dn); color:#fff; }
   #pos .row { display:flex; align-items:center; gap:8px; }
   #pos .lb { color:var(--dim); flex:0 0 52px; }
+  #pos .sw { justify-content:space-between; }
+  #pos .tg { width:38px; height:22px; border-radius:11px; background:#474d57; position:relative; cursor:pointer; transition:background .13s; }
+  #pos .tg i { position:absolute; left:2px; top:2px; width:18px; height:18px; border-radius:50%; background:#eaecef; transition:transform .13s; }
+  #pos .tg.on { background:var(--up); } #pos .tg.on i { transform:translateX(16px); }
   #pos input { font:inherit; flex:1 1 auto; min-width:0; background:#2b3139; color:var(--fg); border:1px solid #474d57; border-radius:5px; padding:6px 8px; outline:none; text-align:right; font-variant-numeric:tabular-nums; }
   #pos input:focus { border-color:var(--dim); } #pos input.bad { border-color:var(--dn); }
   #pos .out { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; font-variant-numeric:tabular-nums; padding:2px 0; }
@@ -252,6 +256,7 @@
 <div id="pos">
   <span class="grip"></span>
   <div class="seg" id="pos-sym"><span data-v="BTCUSDT">BTC</span><span data-v="ETHUSDT">ETH</span></div>
+  <div class="row sw"><span class="lb">Show</span><span class="tg" id="pos-on"><i></i></span></div>
   <div class="seg" id="pos-side"><span data-v="L">Long</span><span data-v="S">Short</span></div>
   <div class="row"><span class="lb">Entry</span><input id="pos-entry" inputmode="decimal" autocomplete="off"></div>
   <div class="row"><span class="lb">Size</span><input id="pos-qty" inputmode="decimal" autocomplete="off"></div>
@@ -860,7 +865,7 @@ function draw() {
   if (fade) drawFade();
 }
 // ================= 내 포지션 (진입가 · 수량 · 보유 USDT → 손익 · 청산가) =================
-const LIQ = "#ff8a3d", MMR = { BTCUSDT: 0.004, ETHUSDT: 0.005 };   // 유지증거금률: 바이낸스 첫 구간
+const LIQ = "#ff8a3d", POS_FONT = FONT.replace("500 11px", "600 10px"), MMR = { BTCUSDT: 0.004, ETHUSDT: 0.005 };   // 유지증거금률: 바이낸스 첫 구간
 function posOf(sym) { const p = cfg.pos && cfg.pos[sym]; return p && p.entry > 0 && p.qty > 0 ? p : null; }
 function posPnl(p, now) { return (now - p.entry) * p.qty * (p.side === "S" ? -1 : 1); }
 function posLiq(sym, p) {                                 // 보유 USDT 가 다 깎여 유지증거금만 남는 가격
@@ -870,22 +875,23 @@ function posLiq(sym, p) {                                 // 보유 USDT 가 다
 }
 const fmtU = v => (v >= 0 ? "+" : "−") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function drawPos(ch, y, top, bot, pw, W) {
-  const p = posOf(ch.sym); if (!p) return;
-  const now = ch.candles[ch.candles.length - 1][4], pnl = posPnl(p, now), col = pnl >= 0 ? UP : DN;
-  const tagL = (t, yy, c) => { const tw = ctx.measureText(t).width; rrect(4.5, yy - 8.5, 16.5 + tw, yy + 8.5, 3, BGC, c); text(t, 10.5, yy + 0.5, c); };
-  const tagR = (t, yy, c) => { rect(pw + 1, yy - 9, W, yy + 9, BGC); rrect(pw + 2.5, yy - 8.5, W - 1.5, yy + 8.5, 3, BGC, c); text(t, pw + 7, yy + 0.5, FG); };
+  const p = posOf(ch.sym); if (!p || p.off) return;
+  const now = ch.candles[ch.candles.length - 1][4], pnl = posPnl(p, now), pc = pnl >= 0 ? UP : DN, sc = p.side === "S" ? DN : UP;
+  // 바이낸스처럼 왼쪽에 작은 표: [방향 수량](테두리) [손익](바탕) [가격](테두리) — 차트를 덜 가리게 작게
+  ctx.font = POS_FONT;
+  const tags = (yy, list) => { let x = 3.5; for (const [t, c, fill] of list) { const w = Math.ceil(ctx.measureText(t).width) + 9; rrect(x, yy - 7, x + w, yy + 7, 2, fill ? c : BGC, c); text(t, x + 4.5, yy + 0.5, fill ? (c === LIQ ? "#181a20" : "#fff") : c === LIQ ? LIQ : FG); x += w + 2; } };
+  const dash = (yy, c) => { ctx.globalAlpha = .75; line(0, yy, pw, yy, c, [3, 3]); ctx.globalAlpha = 1; };
+  const ey = Math.round(y(p.entry)), cy = Math.min(Math.max(ey, top + 8), bot - 8);   // 화면 밖이면 선 없이 가장자리에 표만
   const liq = posLiq(ch.sym, p);
-  const ey = Math.round(y(p.entry)), cy = Math.min(Math.max(ey, top + 9), bot - 9);   // 화면 밖이면 선 없이 가장자리에 표만
   if (liq) {
     const ly = Math.round(y(liq));
     if (ly >= top && ly <= bot) {                           // 진입가와 붙어 있으면 표만 비켜서 (선은 제자리)
-      const ty = Math.abs(ly - cy) < 19 ? cy + (liq < p.entry ? 19 : -19) : ly;
-      line(0, ly, pw, ly, LIQ, [4, 3]); tagL("Liq.", ty, LIQ); tagR(fmt(liq), ty, LIQ);
+      dash(ly, LIQ); tags(Math.abs(ly - cy) < 16 ? cy + (liq < p.entry ? 16 : -16) : ly, [["Liq.", LIQ, false], [fmt(liq), LIQ, true]]);
     }
   }
-  if (ey >= top && ey <= bot) line(0, ey, pw, ey, col, [4, 3]);
-  tagL(`${p.side === "S" ? "Short" : "Long"} ${+p.qty}   ${fmtU(pnl)}` + (p.usdt > 0 ? ` (${fmtU(pnl / p.usdt * 100)}%)` : ""), cy, col);
-  tagR(fmt(p.entry), cy, col);
+  if (ey >= top && ey <= bot) dash(ey, sc);
+  tags(cy, [[`${p.side === "S" ? "Short" : "Long"} ${+p.qty}`, sc, false], [fmtU(pnl) + (p.usdt > 0 ? ` (${fmtU(pnl / p.usdt * 100)}%)` : ""), pc, true], [fmt(p.entry), sc, false]]);
+  ctx.font = FONT;
 }
 function drawChart(ch, W, H, which) {                   // which: main = 위 차트, cmp = 아래 칸 (같이 보기)
   ctx.font = FONT; ctx.lineWidth = 1;
@@ -1479,7 +1485,7 @@ function paintButtons() {
   document.getElementById("b-vs").classList.toggle("on", cfg.compare);
   document.getElementById("b-dual").classList.toggle("on", cfg.dual);
   document.getElementById("b-log").classList.toggle("on", cfg.log);
-  document.getElementById("b-pos").classList.toggle("on", !!posOf(cfg.sym));
+  document.getElementById("b-pos").classList.toggle("on", !!(posOf(cfg.sym) && !posOf(cfg.sym).off));
   wrapEl.classList.toggle("vs", cfg.compare || cfg.dual);
   document.getElementById("title").textContent = cfg.sym;
   document.getElementById("s-base").textContent = cfg.sym.replace("USDT", "");
@@ -1521,22 +1527,27 @@ function setCompare(on) {
 document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
 { // 내 포지션 입력 창
   const el = document.getElementById("pos"), $ = id => document.getElementById(id), ins = ["entry", "qty", "usdt"].map(k => $("pos-" + k));
-  let sym = "BTCUSDT", side = "L";
+  let sym = "BTCUSDT", side = "L", off = false;
   const num = i => parseFloat(i.value.replace(/,/g, ""));
-  const read = () => ({ side, entry: num(ins[0]), qty: num(ins[1]), usdt: num(ins[2]) || 0 });
+  const read = () => ({ side, entry: num(ins[0]), qty: num(ins[1]), usdt: num(ins[2]) || 0, off });
   const paint = () => {
     for (const b of $("pos-sym").children) b.classList.toggle("on", b.dataset.v === sym);
     for (const b of $("pos-side").children) b.classList.toggle("on", b.dataset.v === side);
+    $("pos-on").classList.toggle("on", !off);
     const p = read(), ok = p.entry > 0 && p.qty > 0, now = +latest[sym], pe = $("pos-pnl");
     const pnl = ok && now ? posPnl(p, now) : null, liq = ok ? posLiq(sym, p) : null;
     pe.textContent = pnl == null ? "–" : fmtU(pnl) + (p.usdt > 0 ? ` (${fmtU(pnl / p.usdt * 100)}%)` : ""); pe.style.color = pnl == null ? "" : pnl >= 0 ? UP : DN;
     $("pos-liq").textContent = liq ? fmt(liq) : "–";
   };
-  const fill = () => { const p = (cfg.pos || {})[sym] || {}; side = p.side || "L"; ins[0].value = p.entry || ""; ins[1].value = p.qty || ""; ins[2].value = p.usdt || ""; for (const i of ins) i.classList.remove("bad"); paint(); };
+  const fill = () => { const p = (cfg.pos || {})[sym] || {}; side = p.side || "L"; off = !!p.off; ins[0].value = p.entry || ""; ins[1].value = p.qty || ""; ins[2].value = p.usdt || ""; for (const i of ins) i.classList.remove("bad"); paint(); };
   const close = () => { el.classList.remove("on"); for (const i of ins) i.blur(); };
   $("b-pos").onclick = () => { sym = cfg.sym; fill(); el.style.top = Math.round($("b-pos").getBoundingClientRect().bottom + 6) + "px"; el.classList.add("on"); };
   $("pos-bg").onclick = close;
   $("pos-sym").onclick = e => { const v = e.target.dataset.v; if (v && v !== sym) { sym = v; fill(); } };
+  $("pos-on").onclick = () => {                           // 켜고 끄기는 누르는 즉시 차트에 반영 (입력 값은 그대로 둠)
+    off = !off; paint();
+    if (posOf(sym)) { cfg.pos = Object.assign({}, cfg.pos, { [sym]: Object.assign({}, cfg.pos[sym], { off }) }); save(); paintButtons(); }
+  };
   $("pos-side").onclick = e => { const v = e.target.dataset.v; if (v) { side = v; paint(); } };
   for (const i of ins) i.oninput = () => { i.classList.remove("bad"); paint(); };
   const apply = () => {
