@@ -136,9 +136,14 @@
   #ptr svg > * { transform-box:fill-box; transform-origin:50% 50%; }
   #ptr .po { transform-origin:0 0; } #ptr .pt { transform-origin:100% 100%; }
   /* 불러오는 동안: 조각이 차례로 숨 쉬듯 (주황 → 분홍 → 청록 → 연두 → 가운데) */
-  #ptr.spin svg > * { animation:ptrp .73s ease-in-out infinite; }
-  #ptr.spin .pp { animation-delay:.09s; } #ptr.spin .pt { animation-delay:.17s; } #ptr.spin .pl { animation-delay:.26s; } #ptr.spin .pw { animation-delay:.35s; }
-  @keyframes ptrp { 0%, 100% { opacity:1; transform:scale(1); } 45% { opacity:.35; transform:scale(.78); } }
+  /*  ㄱ·ㄴ 조각은 바깥으로 벌어졌다 다시 맞물리고, 가운데 칸과 다이아 둘은 그 사이에 돌면서 커졌다 작아짐 → 계속 조립되는 느낌 */
+  #ptr.spin svg > * { animation:1.05s cubic-bezier(.55,0,.25,1) infinite; }
+  #ptr.spin .po { animation-name:ptra; } #ptr.spin .pt { animation-name:ptrb; } #ptr.spin .pw { animation-name:ptrc; }
+  #ptr.spin .pl { animation-name:ptrd; } #ptr.spin .pp { animation-name:ptrd; animation-delay:.14s; }
+  @keyframes ptra { 0%, 68%, 100% { transform:translate(0, 0); } 34% { transform:translate(-22px, -22px); } }
+  @keyframes ptrb { 0%, 68%, 100% { transform:translate(0, 0); } 34% { transform:translate(22px, 22px); } }
+  @keyframes ptrc { 0% { transform:rotate(0) scale(1); } 34% { transform:rotate(90deg) scale(.5); } 68%, 100% { transform:rotate(180deg) scale(1); } }
+  @keyframes ptrd { 0% { transform:rotate(0) scale(1); } 34% { transform:rotate(180deg) scale(1.55); } 68%, 100% { transform:rotate(360deg) scale(1); } }
   /* 닫힐 때: 화면이 올라가는 동안 조각이 가운데로 모이며 사라짐 */
   #ptr.out { transition:transform .4s cubic-bezier(.22,1,.36,1), opacity .33s ease-in .07s; }
   #ptr.out svg > * { transition:transform .33s cubic-bezier(.6,0,.8,.2), opacity .27s ease-in; transform:scale(0) rotate(90deg) !important; opacity:0 !important; }
@@ -770,6 +775,9 @@ const cv = document.getElementById("cv"), ctx1 = cv.getContext("2d");
 const cv2 = document.getElementById("cv2"), ctx2 = cv2.getContext("2d"), wrapEl = document.getElementById("wrap");
 let ctitleTxt = "";
 let ctx = ctx1;                                           // 그리기 도우미가 쓰는 캔버스 (메인 / 비교)
+// 아이폰은 가끔 캔버스를 스스로 비움(그림 + 설정이 함께 초기화) → 다음에 그릴 일이 생길 때까지 빈 화면이 보여 깜빡임
+//  안 쓰는 설정값 하나를 표시로 심어 두고, 화면마다 그 값이 사라졌는지 봐서 사라졌으면 그 화면에서 바로 다시 그림
+const MARK = 9.5, wiped = c => c.miterLimit !== MARK;
 let drawn = false, inDraw = false;                        // 한 번이라도 그렸는지 / 지금 그리는 중인지
 let DPR = 1, W = 0, H = 0, W2 = 0, H2 = 0, mouse = null, mouseOn = "main", map = null, dirty = true;
 function resize() {
@@ -791,6 +799,7 @@ function resize() {
 window.addEventListener("resize", () => { resize(); if (typeof moveSliders === "function") moveSliders(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) resize(); });   // 다른 앱에 갔다 돌아오면 캔버스를 다시 맞춤
 if (window.ResizeObserver) new ResizeObserver(resize).observe(wrapEl);
+for (const c of [cv, cv2]) c.addEventListener("contextrestored", () => { dirty = true; });
 function redrawAll() { dirty = true; }
 
 const AXT = "#666e7a";                                    // 차트 아래 날짜·눈금 글자 (다른 숫자보다 한 단계 어둡게)
@@ -864,7 +873,7 @@ function draw() {
   // 아이폰은 캔버스를 스스로 초기화하는 일이 있음 (몇 분 켜 두거나 다른 앱에 다녀오면) → 배율이 풀려 차트가 1/4 크기로 그려짐
   // 그릴 때마다 크기·배율을 다시 맞춰 둠
   if (cv.width !== (W * DPR | 0) || cv.height !== (H * DPR | 0) || ((cfg.compare || cfg.dual) && (cv2.width !== (W2 * DPR | 0) || cv2.height !== (H2 * DPR | 0)))) { inDraw = true; try { resize(); } finally { inDraw = false; } }
-  for (const c of [ctx1, ctx2]) { c.setTransform(DPR, 0, 0, DPR, 0, 0); c.globalAlpha = 1; c.setLineDash([]); }
+  for (const c of [ctx1, ctx2]) { c.setTransform(DPR, 0, 0, DPR, 0, 0); c.globalAlpha = 1; c.setLineDash([]); c.miterLimit = MARK; }
   drawn = true;
   ctx = ctx1; drawChart(cur(), W, H, "main");
   if (cfg.dual) {                                         // 같이 보기: 아래 칸에 다른 코인을 같은 봉·같은 위치로
@@ -1765,7 +1774,7 @@ function cyDraw() {
   const r = cv3.getBoundingClientRect(), w = Math.max(200, Math.floor(r.width)), h = Math.max(120, Math.floor(r.height));
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   if (cv3.width !== (w * dpr | 0) || cv3.height !== (h * dpr | 0)) { cv3.width = w * dpr; cv3.height = h * dpr; }
-  ctx = ctx3; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.globalAlpha = 1; ctx.setLineDash([]); ctx.lineWidth = 1; ctx.font = FONT;
+  ctx = ctx3; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.miterLimit = MARK; ctx.globalAlpha = 1; ctx.setLineDash([]); ctx.lineWidth = 1; ctx.font = FONT;
   ctx.clearRect(0, 0, w, h);
   const axW = 50, pw = w - axW, top = 14, bot = h - 24, X0 = cyV.x0, X1 = cyV.x1;
   ctx.save(); ctx.translate(axW, 0);                       // 배수 숫자 칸은 왼쪽 (x < 0), 그림은 0 ~ pw
@@ -1939,8 +1948,8 @@ function cyDraw() {
 function render(t) {
   const dt = Math.min(50, Math.max(1, (t || 0) - lastFrameT)); lastFrameT = t || 0;
   stepMotion(dt);
-  if (cfg.cyc) { cyStep(dt); if (cy.dirty) { cy.dirty = false; cyDraw(); } }
-  else if (dirty) { dirty = false; draw(); }
+  if (cfg.cyc) { cyStep(dt); if (cy.dirty || wiped(ctx3)) { cy.dirty = false; cyDraw(); } }
+  else if (dirty || wiped(ctx1) || ((cfg.compare || cfg.dual) && wiped(ctx2))) { dirty = false; draw(); }
   requestAnimationFrame(render);
 }
 paintButtons(); resize();
@@ -1950,8 +1959,8 @@ requestAnimationFrame(render);
 { // 가격 · 24시간 통계 · 차트 · 글꼴이 다 준비되면 화면을 한 번에 보여 줌 (늦어도 1.5초 뒤에는 그냥 보여 줌)
   const t0 = performance.now(), B = document.body;
   const ok = () => SYMS.every(s => latest[s] != null) && stats[cfg.sym] && (cfg.cyc || charts[cfg.sym].candles.length > 0) && (!document.fonts || document.fonts.status === "loaded");
-  const show = () => { B.classList.remove("boot"); B.classList.add("booted"); setTimeout(() => B.classList.remove("booted"), 600); };
-  const wait = () => { if (ok() || performance.now() - t0 > 1500) requestAnimationFrame(() => requestAnimationFrame(show)); else setTimeout(wait, 40); };
+  const show = () => { if (!B.classList.contains("boot")) return; B.classList.remove("boot"); B.classList.add("booted"); setTimeout(() => B.classList.remove("booted"), 600); };
+  const wait = () => { if (ok() || performance.now() - t0 > 1500) { requestAnimationFrame(() => requestAnimationFrame(show)); setTimeout(show, 250); } else setTimeout(wait, 40); };   // 화면 갱신이 멈춰 있어도(백그라운드) 숨겨진 채로 남지 않게
   wait();
 }
 // ================= 당겨서 새로 고침 (휴대폰) =================
