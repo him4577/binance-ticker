@@ -320,7 +320,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1205-j";
+const BUILD = "1205-k";
 const diag = (() => {
   const K = "bticker_diag", t0 = Date.now(); let log = [], hb = null, hid = false, pull = false;
   try { log = JSON.parse(localStorage.getItem(K)) || []; hb = JSON.parse(localStorage.getItem(K + "_hb")); } catch (e) {}
@@ -941,7 +941,10 @@ function drawPos(ch, y, top, bot, pw, W) {
   const now = ch.candles[ch.candles.length - 1][4], pnl = posPnl(p, now), pc = pnl >= 0 ? UP : DN, sc = p.side === "S" ? DN : UP;
   // 바이낸스처럼 왼쪽에 작은 표: 왼쪽에는 손익만 (바탕 = 벌면 초록·잃으면 빨강), 가격은 오른쪽 칸 (테두리 = 롱 초록·숏 빨강)
   ctx.font = POS_FONT;
-  const tags = (yy, list) => { let x = 3.5; for (const [t, c, fill] of list) { const w = Math.ceil(ctx.measureText(t).width) + 9; rrect(x, yy - 7, x + w, yy + 7, 2, fill ? c : BGC, c); text(t, x + 4.5, yy + 0.5, fill ? (c === LIQ || c === STOP ? "#181a20" : "#fff") : c === LIQ || c === STOP ? c : FG); x += w + 2; } };
+  // 상자 폭은 숫자를 전부 '가장 넓은 숫자'로 바꿔서 잼 → 값이 바뀌어도(1 ↔ 8 등) 자릿수가 같으면 상자가 안 움직임
+  if (!drawPos.wide) drawPos.wide = "0123456789".split("").reduce((m, d) => ctx.measureText(d).width > ctx.measureText(m).width ? d : m, "0");
+  const wide = drawPos.wide;
+  const tags = (yy, list) => { let x = 3.5; for (const [t, c, fill] of list) { const w = Math.ceil(ctx.measureText(t.replace(/\d/g, wide)).width) + 9; rrect(x, yy - 7, x + w, yy + 7, 2, fill ? c : BGC, c); text(t, x + 4.5, yy + 0.5, fill ? (c === LIQ || c === STOP ? "#181a20" : "#fff") : c === LIQ || c === STOP ? c : FG); x += w + 2; } };
   const tagR = (yy, t, c, fill) => { rect(pw + 1, yy - 8, W, yy + 8, BGC); rrect(pw + 2.5, yy - 7, W - 1.5, yy + 7, 2, fill ? c : BGC, c); text(t, pw + 6.5, yy + 0.5, fill ? "#181a20" : FG); };   // 가격은 오른쪽 가격 칸에
   const dash = (yy, c) => { ctx.globalAlpha = .75; line(0, yy, pw, yy, c, [3, 3]); ctx.globalAlpha = 1; };
   const ey = Math.round(y(p.entry)), cy = Math.min(Math.max(ey, top + 8), bot - 8);   // 화면 밖이면 선 없이 가장자리에 표만
