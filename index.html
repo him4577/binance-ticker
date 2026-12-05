@@ -316,6 +316,37 @@ const save = () => { try { localStorage.setItem("bticker", JSON.stringify(cfg));
 
 const fmt = p => p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });   // 항상 소수 2자리
 const pad = n => String(n).padStart(2, "0");
+// ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
+//  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
+//  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
+const BUILD = "1205-h";
+const diag = (() => {
+  const K = "bticker_diag", t0 = Date.now(); let log = [], hb = null, hid = false, pull = false;
+  try { log = JSON.parse(localStorage.getItem(K)) || []; hb = JSON.parse(localStorage.getItem(K + "_hb")); } catch (e) {}
+  const add = (k, v) => { log.push([Date.now(), k, v == null ? "" : String(v)]); if (log.length > 40) log = log.slice(-40); try { localStorage.setItem(K, JSON.stringify(log)); } catch (e) {} };
+  const beat = () => { try { localStorage.setItem(K + "_hb", JSON.stringify({ t0, t: Date.now(), h: hid || document.hidden, p: pull })); } catch (e) {} };
+  // 지난번에 어떻게 끝났는지: 화면이 켜진 채(VISIBLE) 몇 초 안에 다시 시작됐으면 기기가 스스로 다시 불러온 것
+  add("start", hb ? `prev ${Math.round((hb.t - hb.t0) / 1000)}s up, ${Math.round((t0 - hb.t) / 1000)}s ago, ${hb.p ? "pull" : hb.h ? "hidden" : "VISIBLE"}` : "first");
+  beat(); setInterval(beat, 2000);
+  document.addEventListener("visibilitychange", () => { hid = document.hidden; add("vis", hid ? "hidden" : "visible"); beat(); });
+  addEventListener("pagehide", () => { hid = true; beat(); });
+  addEventListener("pageshow", e => { if (e.persisted) add("pageshow", "restored"); });
+  addEventListener("error", e => add("err", (e.message || "") + " @" + (e.lineno || "")));
+  addEventListener("unhandledrejection", e => add("rej", e.reason && e.reason.message || e.reason));
+  const show = () => {
+    let el = document.getElementById("diag");
+    if (el) { el.remove(); return; }
+    el = document.createElement("pre"); el.id = "diag";
+    el.style.cssText = "position:fixed;inset:0;z-index:99;margin:0;padding:calc(env(safe-area-inset-top,0px) + 50px) 10px 20px;background:rgba(12,14,18,.96);color:#eaecef;font:11px/1.5 ui-monospace,Menlo,monospace;overflow:auto;white-space:pre-wrap;";
+    const hm = t => new Date(t).toTimeString().slice(0, 8);
+    el.textContent = `build ${BUILD} · up ${Math.round((Date.now() - t0) / 1000)}s · ${navigator.standalone ? "app" : "browser"} · ${innerWidth}x${innerHeight}@${devicePixelRatio}\n\n` + log.slice().reverse().map(r => `${hm(r[0])}  ${r[1].padEnd(8)} ${r[2]}`).join("\n");
+    el.onclick = () => el.remove(); document.body.appendChild(el);
+  };
+  let taps = [];
+  addEventListener("DOMContentLoaded", () => {});
+  setTimeout(() => { const c = document.getElementById("clock"); if (c) c.addEventListener("click", () => { const n = Date.now(); taps = taps.filter(t => n - t < 2500); taps.push(n); if (taps.length >= 5) { taps = []; show(); } }); }, 0);
+  return { add, beat, show, pull: () => { pull = true; beat(); }, t0 };
+})();
 function fmtTime(ms) {
   const d = new Date(ms);
   return DAILY.includes(cfg.interval) ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -453,13 +484,13 @@ function connect() {
     else if (d.e === "24hrTicker") stats[d.s] = { P: +d.P, h: +d.h, l: +d.l, v: +d.v, q: +d.q };
     else { latest[d.s] = d.p; if (charts[d.s]) charts[d.s].addVol(+d.q, +d.T); }
   };
-  ws.onclose = () => setTimeout(connect, 1000);
+  ws.onclose = () => { diag.add("ws", "futures closed"); setTimeout(connect, 1000); };
 }
 connect();
 function connectSpot() {                                  // 현물 가격 (선물 가격 옆에 비교용으로 표시)
   const ws = new WebSocket("wss://stream.binance.com:9443/stream?streams=" + SYMS.map(s => s.toLowerCase() + "@miniTicker").join("/"));
   ws.onmessage = e => { const d = JSON.parse(e.data).data; if (d && d.s) spotPx[d.s] = +d.c; };
-  ws.onclose = () => setTimeout(connectSpot, 3000);
+  ws.onclose = () => { diag.add("ws", "spot closed"); setTimeout(connectSpot, 3000); };
 }
 connectSpot();
 
@@ -794,6 +825,7 @@ function resize() {
     fit(cv2, W2, H2); ctx2.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   dirty = true;
+  if (wiped && drawn) diag.add("size", `${W}x${H}` + (cfg.compare || cfg.dual ? ` + ${W2}x${H2}` : ""));
   if (wiped && drawn && !inDraw && !cfg.cyc) { dirty = false; draw(); }
 }
 window.addEventListener("resize", () => { resize(); if (typeof moveSliders === "function") moveSliders(); });
@@ -1660,7 +1692,8 @@ function frame() {
   const ch = cur(); ch.refresh(); if (cfg.cloud) ch.cloud.refresh();
   if (cfg.dual) { const o = other(); o.refresh(); if (cfg.cloud) o.cloud.refresh(); }
 }
-let lastFrameT = 0;
+let lastFrameT = 0, lastVisT = 0;
+document.addEventListener("visibilitychange", () => { lastVisT = Date.now(); });
 // ================= Cycle Low Multiple (Cycle 탭) =================
 //  가격을 비트코인 반감기 기준 구간(구간마다 반감기 730일 전 ~ 730일 후, 원본 charts.bitbo.io 와 같은 정의)으로 나누고,
 //  날마다 '그 구간의 가장 낮은 가격의 몇 배인가'를 그림. 가로 = 반감기에서 며칠, 세로 = 배수(로그). 이더도 같은 구간으로 나눔
@@ -1946,7 +1979,10 @@ function cyDraw() {
   if (cfg.cyc) cyShow();
 }
 function render(t) {
-  const dt = Math.min(50, Math.max(1, (t || 0) - lastFrameT)); lastFrameT = t || 0;
+  const gap = (t || 0) - lastFrameT;
+  if (lastFrameT && gap > 700 && !document.hidden && Date.now() - lastVisT > 3000) diag.add("stall", Math.round(gap) + "ms");   // 화면이 켜져 있는데 한동안 못 그림
+  if (drawn && !cfg.cyc && wiped(ctx1) && cv.width === (W * DPR | 0)) diag.add("wiped", "chart");   // 크기는 그대로인데 차트가 비워짐
+  const dt = Math.min(50, Math.max(1, gap)); lastFrameT = t || 0;
   stepMotion(dt);
   if (cfg.cyc) { cyStep(dt); if (cy.dirty || wiped(ctx3)) { cy.dirty = false; cyDraw(); } }
   else if (dirty || wiped(ctx1) || ((cfg.compare || cfg.dual) && wiped(ctx2))) { dirty = false; draw(); }
@@ -2010,6 +2046,7 @@ requestAnimationFrame(render);
     if (d >= TRIG) {
       busy = true; loading();
       try { sessionStorage.setItem("ptr", "1"); } catch (e) {}
+      diag.pull();
       setTimeout(() => location.reload(), 430);
     } else set(0, true);
   };
