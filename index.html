@@ -271,7 +271,8 @@
   <div class="row"><span class="lb">Entry</span><input id="pos-entry" inputmode="decimal" autocomplete="off"></div>
   <div class="row"><span class="lb">Size</span><input id="pos-qty" inputmode="decimal" autocomplete="off"></div>
   <div class="row"><span class="lb">USDT</span><input id="pos-usdt" inputmode="decimal" autocomplete="off"></div>
-  <div class="out"><span>PnL</span><span id="pos-pnl">–</span><span>Liq.</span><span id="pos-liq">–</span></div>
+  <div class="row"><span class="lb">Stop</span><input id="pos-stop" inputmode="decimal" autocomplete="off"></div>
+  <div class="out"><span>PnL</span><span id="pos-pnl">–</span><span>Liq.</span><span id="pos-liq">–</span><span>Stop</span><span id="pos-sl">–</span></div>
   <div class="btns"><span class="b" id="pos-clear">Clear</span><span class="b ok" id="pos-apply">Apply</span></div>
 </div>
 <div id="pos-bg"></div>
@@ -319,7 +320,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1205-h";
+const BUILD = "1205-i";
 const diag = (() => {
   const K = "bticker_diag", t0 = Date.now(); let log = [], hb = null, hid = false, pull = false;
   try { log = JSON.parse(localStorage.getItem(K)) || []; hb = JSON.parse(localStorage.getItem(K + "_hb")); } catch (e) {}
@@ -918,7 +919,7 @@ function draw() {
   if (fade) drawFade();
 }
 // ================= 내 포지션 (진입가 · 수량 · 보유 USDT → 손익 · 청산가) =================
-const LIQ = "#ff8a3d", POS_FONT = FONT.replace("500 11px", "600 10px"), MMR = { BTCUSDT: 0.004, ETHUSDT: 0.005 };   // 유지증거금률: 바이낸스 첫 구간
+const STOP = "#a78bfa", LIQ = "#ff8a3d", POS_FONT = FONT.replace("500 11px", "600 10px"), MMR = { BTCUSDT: 0.004, ETHUSDT: 0.005 };   // 유지증거금률: 바이낸스 첫 구간
 function posOf(sym) { const p = cfg.pos && cfg.pos[sym]; return p && p.entry > 0 && p.qty > 0 ? p : null; }
 function posPnl(p, now) { return (now - p.entry) * p.qty * (p.side === "S" ? -1 : 1); }
 function posLiq(sym, p) {                                 // 보유 USDT 가 다 깎여 유지증거금만 남는 가격
@@ -932,7 +933,7 @@ function drawPos(ch, y, top, bot, pw, W) {
   const now = ch.candles[ch.candles.length - 1][4], pnl = posPnl(p, now), pc = pnl >= 0 ? UP : DN, sc = p.side === "S" ? DN : UP;
   // 바이낸스처럼 왼쪽에 작은 표: 왼쪽에는 손익만 (바탕 = 벌면 초록·잃으면 빨강), 가격은 오른쪽 칸 (테두리 = 롱 초록·숏 빨강)
   ctx.font = POS_FONT;
-  const tags = (yy, list) => { let x = 3.5; for (const [t, c, fill] of list) { const w = Math.ceil(ctx.measureText(t).width) + 9; rrect(x, yy - 7, x + w, yy + 7, 2, fill ? c : BGC, c); text(t, x + 4.5, yy + 0.5, fill ? (c === LIQ ? "#181a20" : "#fff") : c === LIQ ? LIQ : FG); x += w + 2; } };
+  const tags = (yy, list) => { let x = 3.5; for (const [t, c, fill] of list) { const w = Math.ceil(ctx.measureText(t).width) + 9; rrect(x, yy - 7, x + w, yy + 7, 2, fill ? c : BGC, c); text(t, x + 4.5, yy + 0.5, fill ? (c === LIQ || c === STOP ? "#181a20" : "#fff") : c === LIQ || c === STOP ? c : FG); x += w + 2; } };
   const tagR = (yy, t, c, fill) => { rect(pw + 1, yy - 8, W, yy + 8, BGC); rrect(pw + 2.5, yy - 7, W - 1.5, yy + 7, 2, fill ? c : BGC, c); text(t, pw + 6.5, yy + 0.5, fill ? "#181a20" : FG); };   // 가격은 오른쪽 가격 칸에
   const dash = (yy, c) => { ctx.globalAlpha = .75; line(0, yy, pw, yy, c, [3, 3]); ctx.globalAlpha = 1; };
   const ey = Math.round(y(p.entry)), cy = Math.min(Math.max(ey, top + 8), bot - 8);   // 화면 밖이면 선 없이 가장자리에 표만
@@ -943,6 +944,10 @@ function drawPos(ch, y, top, bot, pw, W) {
       const ty = Math.abs(ly - cy) < 16 ? cy + (liq < p.entry ? 16 : -16) : ly;
       dash(ly, LIQ); tags(ty, [["Liq.", LIQ, false]]); tagR(ty, fmt(liq), LIQ, true);
     }
+  }
+  if (p.stop > 0) {                                         // 스탑 선: 왼쪽 Stop, 가격은 오른쪽 칸
+    const sy = Math.round(y(p.stop));
+    if (sy >= top && sy <= bot) { const ty = Math.abs(sy - cy) < 16 ? cy + (p.stop < p.entry ? 16 : -16) : sy; dash(sy, STOP); tags(ty, [["Stop", STOP, false]]); tagR(ty, fmt(p.stop), STOP, true); }
   }
   if (ey >= top && ey <= bot) dash(ey, sc);
   tags(cy, [[String(+p.qty), sc, false], [fmtU(pnl), pc, true]]); tagR(cy, fmt(p.entry), sc, false);
@@ -1581,10 +1586,10 @@ function setCompare(on) {
 }
 document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
 { // 내 포지션 입력 창
-  const el = document.getElementById("pos"), $ = id => document.getElementById(id), ins = ["entry", "qty", "usdt"].map(k => $("pos-" + k));
+  const el = document.getElementById("pos"), $ = id => document.getElementById(id), ins = ["entry", "qty", "usdt", "stop"].map(k => $("pos-" + k));
   let sym = "BTCUSDT", side = "L", off = false;
   const num = i => parseFloat(i.value.replace(/,/g, ""));
-  const read = () => ({ side, entry: num(ins[0]), qty: num(ins[1]), usdt: num(ins[2]) || 0, off });
+  const read = () => ({ side, entry: num(ins[0]), qty: num(ins[1]), usdt: num(ins[2]) || 0, stop: num(ins[3]) || 0, off });
   const paint = () => {
     for (const b of $("pos-sym").children) b.classList.toggle("on", b.dataset.v === sym);
     for (const b of $("pos-side").children) b.classList.toggle("on", b.dataset.v === side);
@@ -1593,8 +1598,10 @@ document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
     const pnl = ok && now ? posPnl(p, now) : null, liq = ok ? posLiq(sym, p) : null;
     pe.textContent = pnl == null ? "–" : fmtU(pnl) + (p.usdt > 0 ? ` (${fmtU(pnl / p.usdt * 100)}%)` : ""); pe.style.color = pnl == null ? "" : pnl >= 0 ? UP : DN;
     $("pos-liq").textContent = liq ? fmt(liq) : "–";
+    const se = $("pos-sl"), sp = ok && p.stop > 0 ? posPnl(p, p.stop) : null;                 // 스탑에 닿았을 때의 손익
+    se.textContent = sp == null ? "–" : fmtU(sp); se.style.color = sp == null ? "" : sp >= 0 ? UP : DN;
   };
-  const fill = () => { const p = (cfg.pos || {})[sym] || {}; side = p.side || "L"; off = !!p.off; ins[0].value = p.entry || ""; ins[1].value = p.qty || ""; ins[2].value = p.usdt || ""; for (const i of ins) i.classList.remove("bad"); paint(); };
+  const fill = () => { const p = (cfg.pos || {})[sym] || {}; side = p.side || "L"; off = !!p.off; ins[0].value = p.entry || ""; ins[1].value = p.qty || ""; ins[2].value = p.usdt || ""; ins[3].value = p.stop || ""; for (const i of ins) i.classList.remove("bad"); paint(); };
   const close = () => { el.classList.remove("on"); for (const i of ins) i.blur(); };
   $("b-pos").onclick = () => { sym = cfg.sym; fill(); el.style.top = Math.round($("b-pos").getBoundingClientRect().bottom + 6) + "px"; el.classList.add("on"); };
   $("pos-bg").onclick = close;
