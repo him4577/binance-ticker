@@ -320,7 +320,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1205-i";
+const BUILD = "1205-j";
 const diag = (() => {
   const K = "bticker_diag", t0 = Date.now(); let log = [], hb = null, hid = false, pull = false;
   try { log = JSON.parse(localStorage.getItem(K)) || []; hb = JSON.parse(localStorage.getItem(K + "_hb")); } catch (e) {}
@@ -476,22 +476,28 @@ async function fetchMany(sym, tf, total) {              // 최근 total 개. 저
 
 // ================= 실시간 가격 (체결 + 펀딩비) =================
 const latest = {}, prevPx = {}, funding = {}, stats = {}, spotPx = {};
+// 실시간 연결 2개 (선물 · 현물). 휴대폰은 앱이 뒤로 가면 몇 초 만에 연결을 끊어 버림
+//  → 뒤로 갈 때 우리가 먼저 닫아 두고, 돌아오는 순간 바로 다시 붙임 (전에는 끊긴 걸 알아챈 뒤 1초·3초 기다렸다 따로따로 붙어서 화면이 여러 번 바뀌었음)
+let wsF = null, wsS = null, wsOff = false;
+const wsLive = w => w && (w.readyState === 0 || w.readyState === 1);
 function connect() {
+  if (wsOff || wsLive(wsF)) return;
   const streams = SYMS.map(s => s.toLowerCase()).map(s => `${s}@aggTrade/${s}@markPrice@1s/${s}@ticker`).join("/");
-  const ws = new WebSocket(`wss://fstream.binance.com/market/stream?streams=${streams}`);
+  const ws = wsF = new WebSocket(`wss://fstream.binance.com/market/stream?streams=${streams}`);
   ws.onmessage = e => {
     const d = JSON.parse(e.data).data;
     if (d.e === "markPriceUpdate") { funding[d.s] = [+d.r, +d.T]; }
     else if (d.e === "24hrTicker") stats[d.s] = { P: +d.P, h: +d.h, l: +d.l, v: +d.v, q: +d.q };
     else { latest[d.s] = d.p; if (charts[d.s]) charts[d.s].addVol(+d.q, +d.T); }
   };
-  ws.onclose = () => { diag.add("ws", "futures closed"); setTimeout(connect, 1000); };
+  ws.onclose = () => { if (wsF === ws) wsF = null; if (wsOff) return; diag.add("ws", "futures closed"); setTimeout(connect, 1000); };
 }
 connect();
 function connectSpot() {                                  // 현물 가격 (선물 가격 옆에 비교용으로 표시)
-  const ws = new WebSocket("wss://stream.binance.com:9443/stream?streams=" + SYMS.map(s => s.toLowerCase() + "@miniTicker").join("/"));
+  if (wsOff || wsLive(wsS)) return;
+  const ws = wsS = new WebSocket("wss://stream.binance.com:9443/stream?streams=" + SYMS.map(s => s.toLowerCase() + "@miniTicker").join("/"));
   ws.onmessage = e => { const d = JSON.parse(e.data).data; if (d && d.s) spotPx[d.s] = +d.c; };
-  ws.onclose = () => { diag.add("ws", "spot closed"); setTimeout(connectSpot, 3000); };
+  ws.onclose = () => { if (wsS === ws) wsS = null; if (wsOff) return; diag.add("ws", "spot closed"); setTimeout(connectSpot, 3000); };
 }
 connectSpot();
 
@@ -750,6 +756,8 @@ class Chart {
   }
   async refresh() {
     if (!this.candles.length || this.busy || Date.now() - this.lastFetch < 30e3) return;
+    // 오래 비웠으면(봉 95개 넘게) 최근 100개로는 못 메움 → 처음부터 다시 받음
+    if (Date.now() - this.candles[this.candles.length - 1][0] > 95 * INTERVALS[cfg.interval] && !this.stale) { this.resync = false; return this.reset(); }
     this.busy = true; const g = this.gen;
     try {
       const rows = await fetchKlines(this.sym, cfg.interval, 100);
@@ -761,7 +769,7 @@ class Chart {
         }
       }
     } catch (e) {}
-    this.lastFetch = Date.now(); this.busy = false; dirty = true;
+    this.lastFetch = Date.now(); this.busy = false; this.resync = false; dirty = true;
   }
   async fetchOlder() {
     if (this.loadingOlder || this.noMore || !this.candles.length) return;
@@ -777,7 +785,7 @@ class Chart {
     this.loadingOlder = false; redrawAll();
   }
   updateLive(price) {
-    if (!this.candles.length || price == null || this.stale) return;
+    if (!this.candles.length || price == null || this.stale || this.resync) return;   // resync: 자리를 비운 사이 빠진 봉을 받아 오는 중 (그 전에 옛 가격으로 새 봉을 만들지 않음)
     const ms = INTERVALS[cfg.interval], now = Date.now(), last = this.candles[this.candles.length - 1];
     if (now >= last[0] + ms) {
       const start = last[0] + ms * Math.floor((now - last[0]) / ms);
@@ -1999,6 +2007,20 @@ paintButtons(); resize();
 for (const s of SYMS) charts[s].reset();
 setInterval(frame, 100);
 requestAnimationFrame(render);
+{ // 앱이 뒤로 갔다 돌아올 때: 연결을 바로 다시 붙이고, 비운 사이의 봉·구름대를 그 자리에서 한 번에 받아 옴
+  let hidAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      hidAt = Date.now();
+      if (IS_PHONE.matches) { wsOff = true; for (const w of [wsF, wsS]) try { w && w.close(); } catch (e) {} }
+      return;
+    }
+    const away = hidAt ? Date.now() - hidAt : 0; hidAt = 0;
+    wsOff = false; connect(); connectSpot();
+    if (away > 4000) for (const sy of SYMS) { const c = charts[sy]; if (c.candles.length && !c.stale) { c.resync = true; c.lastFetch = 0; } c.cloud.fetched = Math.min(c.cloud.fetched, Date.now() - 60e3); }
+    frame();
+  });
+}
 { // 가격 · 24시간 통계 · 차트 · 글꼴이 다 준비되면 화면을 한 번에 보여 줌 (늦어도 1.5초 뒤에는 그냥 보여 줌)
   const t0 = performance.now(), B = document.body;
   const ok = () => SYMS.every(s => latest[s] != null) && stats[cfg.sym] && (cfg.cyc || charts[cfg.sym].candles.length > 0) && (!document.fonts || document.fonts.status === "loaded");
