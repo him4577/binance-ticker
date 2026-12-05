@@ -31,7 +31,7 @@
   #tabbar { position:absolute; left:0; bottom:-1px; width:0; height:3px; background:var(--yl); border-radius:2px 2px 0 0; pointer-events:none; }
   #tabbar.mv, .ivs .pill.mv { transition:transform .23s cubic-bezier(.22,1,.36,1), width .23s cubic-bezier(.22,1,.36,1); }
   /* 누르는 느낌: 누르는 동안 살짝 작아졌다가 돌아옴 · 색도 부드럽게 바뀜 */
-  .coin, .ivs .btn, .chip, #title-box { transition:transform .11s cubic-bezier(.3,1.4,.5,1), color .13s, background-color .13s; -webkit-tap-highlight-color:transparent; }
+  .coin, .ivs .btn, .chip, #title-box { transition:transform .11s cubic-bezier(.3,1.4,.5,1), color .13s, background-color .13s; -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
   .coin:active, .ivs .btn:active, .chip:active, #title-box:active { transform:scale(.92); transition-duration:.04s, .13s, .13s; }
   .coin .sym { transition:color .17s; }
   /* 화면 전환: 새 내용이 고른 방향에서 살짝 밀려 들어오며 나타남 */
@@ -646,13 +646,21 @@ function liveDiamond(cs, iv, live) {                        // 진행 중 봉에
 // ================= 차트 =================
 class Chart {
   constructor(sym) { this.sym = sym; this.candles = []; this.offset = 0; this.fo = 0; this.status = ""; this.gen = 0; this.cloud = new CloudData(sym); this.dia = new Map(); this.diaKey = ""; this.lastFetch = 0; }
+  //  봉을 바꿀 때: 전에 본 봉이면 기억해 둔 캔들을 먼저 바로 보여 주고(누르자마자 바뀜), 최신 데이터가 오면 그걸로 바꿔 끼움
+  //  요청은 전과 똑같이 1번. 기억해 둔 캔들은 최신이 올 때까지 실시간 가격을 붙이지 않음(stale)
   async reset() {
-    const g = ++this.gen; this.candles = []; this.offset = 0; this.fo = 0; this.noMore = false; this.loadingOlder = false; this.status = "";
+    if (this.candles.length && this.iv && !this.stale) (this.cache || (this.cache = {}))[this.iv] = this.candles;
+    const g = ++this.gen, iv = cfg.interval, hit = this.cache && this.cache[iv];
+    this.iv = iv; this.candles = hit || []; this.stale = !!hit;
+    this.offset = 0; this.fo = 0; this.noMore = false; this.loadingOlder = false; this.status = "";
+    if (hit) redrawAll();
     try {
-      const rows = await fetchKlines(this.sym, cfg.interval, 560);
+      const rows = await fetchKlines(this.sym, iv, 560);
       if (g !== this.gen) return;
-      this.candles = rows; this.status = ""; this.lastFetch = Date.now();
-    } catch (e) { if (g === this.gen) this.status = "차트 데이터를 못 불러왔어요"; }
+      const first = rows.length ? rows[0][0] : 0, old = hit ? hit.filter(k => k[0] < first) : [];
+      const joined = old.length && first - old[old.length - 1][0] <= INTERVALS[iv];      // 기억해 둔 과거 구간이 새 데이터와 빈틈 없이 이어질 때만 붙임
+      this.candles = joined ? old.concat(rows) : rows; this.stale = false; this.status = ""; this.lastFetch = Date.now();
+    } catch (e) { if (g === this.gen) { this.stale = false; if (!hit) this.status = "차트 데이터를 못 불러왔어요"; } }
     redrawAll();
   }
   async refresh() {
@@ -684,7 +692,7 @@ class Chart {
     this.loadingOlder = false; redrawAll();
   }
   updateLive(price) {
-    if (!this.candles.length || price == null) return;
+    if (!this.candles.length || price == null || this.stale) return;
     const ms = INTERVALS[cfg.interval], now = Date.now(), last = this.candles[this.candles.length - 1];
     if (now >= last[0] + ms) {
       const start = last[0] + ms * Math.floor((now - last[0]) / ms);
@@ -789,7 +797,10 @@ function snapFade() {
 function drawFade() {
   const now = performance.now(), ready = cur().candles.length > 0 || now - fade.at > 5000;
   if (ready && !fade.t0) fade.t0 = now;
-  const k = fade.t0 ? Math.min(1, (now - fade.t0) / 175) : 0, al = 1 - k * k * (3 - 2 * k);
+  // 누르자마자 이전 화면이 바로 흐려짐(반응이 즉시 보이게) → 새 차트가 준비되면 남은 만큼 마저 사라짐
+  const dim = 1 - 0.6 * Math.min(1, (now - fade.at) / 70);
+  if (ready && !fade.a0) fade.a0 = dim;
+  const k = fade.t0 ? Math.min(1, (now - fade.t0) / 150) : 0, al = fade.t0 ? fade.a0 * (1 - k * k * (3 - 2 * k)) : dim;
   if (al <= 0) { fade = null; return; }
   ctx1.save(); ctx1.globalAlpha = al; if (fade.a.width) ctx1.drawImage(fade.a, 0, 0, W, H); ctx1.restore();
   if (fade.b && fade.b.width && (cfg.compare || cfg.dual)) { ctx2.save(); ctx2.globalAlpha = al; ctx2.drawImage(fade.b, 0, 0, W2, H2); ctx2.restore(); }
