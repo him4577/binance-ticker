@@ -366,7 +366,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-R";
+const BUILD = "1207-S";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1469,6 +1469,9 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   const span = (hi - lo) || 1, y = p => bot - yFrac(p, lo, hi) * (bot - top);
   const step = (pw - padR(pw)) / cfg.view, body = Math.max(1, step * 0.6), slot0 = view - emptyR - vis.length, dx = -fo * step;
   if (which === "main") map = { lo, span, top, bot, pw, step, slot0, vis, t0, view, dx };
+  // 차트를 과거로 넘겼을 때는 오른쪽 여백에도 그다음 봉·구름대·다이아·거래량을 이어 그림 → 차트가 오른쪽 끝까지 이어지고 예측 띠는 그 뒤에 깔림
+  const more = []; for (let q = end; q < n && (vis.length + more.length + slot0) * step + dx < pw; q++) more.push(ch.candles[q]);
+  const all = more.length ? vis.concat(more) : vis;
   for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = yAt(fr, lo, hi); line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
   // 예측 띠: 가격 칸 바로 왼쪽에 붙인 아주 얇은 세로 띠. 어두운 바깥 = 꼬리(10~90%), 밝은 안쪽 = 몸통(절반이 들어오는 25~75%)
   //  초록빛 = 오르는 쪽으로 기움 / 붉은빛 = 내리는 쪽 / 회색 = 어느 쪽도 아님(또는 방향을 내지 않는 기간)
@@ -1522,7 +1525,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     if (cd.k["1m"]) for (const [name, tf, , , cols] of CLOUD_SPECS) {
       const rs = [];                                      // 칸마다 구름 값은 한 번만 계산 (위·아래 선이 같이 씀)
       const at = i => { const t = t0 + i * ms; return t + ms >= thr[tf] ? cd.at(name, t + ms, price) : cd.hist ? pastAt(old, name, t + ms) : null; };
-      for (let i = 0; i < view; i++) { if (t0 + i * ms > tLast) break; rs.push(at(i)); }
+      for (let i = 0; i < view + more.length; i++) { if (t0 + i * ms > tLast) break; rs.push(at(i)); }
       [1, -1].forEach((side, si) => {
         ctx.strokeStyle = cols[si]; ctx.beginPath(); let pen = false;
         for (let i = 0; i < rs.length; i++) {
@@ -1538,17 +1541,15 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   }
   // 캔들 (세로로 늘렸을 때 차트 칸 밖으로 안 나가게 잘라서)
   ctx.save(); ctx.beginPath(); ctx.rect(-step, top - 6, pw + 2 * step, bot - top + 12); ctx.clip();
-  // 차트를 과거로 넘겼을 때는 오른쪽 여백(예측 띠가 있는 자리)에도 그다음 봉들을 이어 그림 → 띠 자리에서 차트가 끊겨 보이지 않고 봉이 띠 위로 지나감
-  const more = []; for (let q = end; q < n && (vis.length + more.length + slot0) * step + dx < pw; q++) more.push(ch.candles[q]);
-  for (let i = 0; i < vis.length + more.length; i++) {
-    const [t, o, h, l, c] = i < vis.length ? vis[i] : more[i - vis.length], cx = (i + slot0) * step + step / 2, col = c >= o ? UP : DN;
+  for (let i = 0; i < all.length; i++) {
+    const [t, o, h, l, c] = all[i], cx = (i + slot0) * step + step / 2, col = c >= o ? UP : DN;
     const wx = Math.round(cx), hw = Math.max(0, Math.round((body - 1) / 2));   // 심지(1px)가 몸통 정중앙에 오도록 몸통을 심지 기준 좌우 같은 폭으로
     line(wx, y(h), wx, y(l), col);
     const y1 = Math.min(y(o), y(c)), y2 = Math.max(y(o), y(c));
     rect(wx - hw, y1, wx + 1 + hw, Math.max(y2, y1 + 1), col);
   }
   // 고점·저점 막대: 극점 봉 바로 아래, 확률이 높을수록 높게 (초록 = 저점, 빨강 = 고점)
-  if (pivAt) vis.forEach((k, i) => {
+  if (pivAt) all.forEach((k, i) => {
     const m = pivAt(k[0]); if (!m) return;
     const wx = Math.round((i + slot0) * step + step / 2), hw = Math.max(0, Math.round((body - 1) / 2));
     const hh = Math.round(6 + (Math.min(m[1], PIV.TOP) - PIV.TH) / (PIV.TOP - PIV.TH) * 7);
@@ -1556,7 +1557,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   });
   // 다이아
   if (cfg.dia) {
-    vis.forEach((k, i) => {
+    all.forEach((k, i) => {
       const hit = diaAt(k[0]);
       if (!hit) return;
       const kind = hit[0], cx = (i + slot0) * step + step / 2, s = DIA_SIZE[hit[1]];
@@ -1598,8 +1599,8 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     const vTop = bot + 20 + stripH, vh = vBot - vTop;
     if (vmax > 0) {
       ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0); ctx.globalAlpha = 0.6;
-      for (let i = 0; i < vis.length; i++) {
-        const k = vis[i], cx = (i + slot0) * step + step / 2, bh = Math.max(1, k[5] / vmax * vh);
+      for (let i = 0; i < all.length; i++) {
+        const k = all[i], cx = (i + slot0) * step + step / 2, bh = Math.min(vh, Math.max(1, k[5] / vmax * vh));
         const wx = Math.round(cx), hw = Math.max(0, Math.round((body - 1) / 2));   // 캔들 몸통과 같은 자리·폭
         rect(wx - hw, vBot - bh, wx + 1 + hw, vBot, k[4] >= k[1] ? UP : DN);
       }
@@ -1613,7 +1614,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   }
   if (ind) {
     const hk = mouse && mouseOn === which ? Math.min(Math.floor((Math.min(Math.max(mouse[0], 0), pw) - dx) / step), view - 1) - slot0 : -1;
-    drawInd(ch, { n: vis.length, start, slot0, step, body, dx, pw, y0: vBot + 4, indH, hover: hk >= 0 && hk < vis.length ? hk : vis.length - 1 });
+    drawInd(ch, { n: all.length, start, slot0, step, body, dx, pw, y0: vBot + 4, indH, hover: hk >= 0 && hk < vis.length ? hk : vis.length - 1 });
   }
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
   timeLabels(vs, step, pw, H, i => fmtTime(t0 + i * ms));
