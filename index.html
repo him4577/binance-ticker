@@ -89,6 +89,7 @@
   .chead .ct .v { color:var(--fg); font-size:12.5px; }
   .chead .ct .l { color:var(--dim); font-size:12.5px; margin-left:6px; }
   @media (max-width:519px) { .chead .ct { gap:4px; } .chead .ct .v, .chead .ct .l { font-size:12px; } .chead .ct .l { margin-left:3px; } }
+  @media (max-width:400px) { .chead { gap:4px; } .chead .ct { gap:3px; } .chead .ct b { font-size:13px; } .chead .ct .v, .chead .ct .l { font-size:11.5px; } .chead .ct .l { margin-left:2px; } }
   .chead .x { margin-left:auto; color:var(--dim); cursor:pointer; padding:2px 6px; font-weight:400; }
   .chead .x:hover { color:var(--fg); }
   .ed { display:none; position:absolute; top:28px; left:2px; z-index:5; background:#1e2329; border:1px solid #474d57; border-radius:8px; padding:10px 12px; font-size:12px; }
@@ -312,7 +313,7 @@ const DAILY = ["1d", "3d", "1w"];
 const UP = "#2ebd85", DN = "#f6465d", FG = "#eaecef", DIM = "#848e9c", GRID = "#252a33", CROSS = "#848e9c", CROSS_C = "#eaecef", BGC = "#181a20", TAG = "#474d57";
 const CANDLES = 60, MIN_VIEW = 15, MAX_VIEW = 500, MAX_KEEP = 3000, OLDER_BATCH = 500, PAD_R = 14;
 const cfg = Object.assign({ sym: "BTCUSDT", interval: "1m", view: 60, ohlc: true, cloud: true, dia: true, log: false,
-                            compare: false, dual: false, cmpA: "2026-11-27 23:00", cmpB: "2022-06-02 17:00" },   // 비교 기준 (내 기기 시간)
+                            compare: false, dual: false, cmpOther: false, cmpA: "2026-11-27 23:00", cmpB: "2022-06-02 17:00" },   // 비교 기준 (내 기기 시간)
   (() => { try { return JSON.parse(localStorage.getItem("bticker") || "{}"); } catch (e) { return {}; } })());
 if (!INTERVALS[cfg.interval]) cfg.interval = "1m";
 const CMP_DEFAULT = { ver: 3, a: "2026-11-27 23:00", b: "2022-06-02 17:00" };   // 데스크톱 앱 Past 기준과 같게 (2026-12-04)
@@ -324,7 +325,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-f";
+const BUILD = "1207-g";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1279,11 +1280,12 @@ function pastAt(p, name, te) {                           // 시각 te 의 [중�
 function drawCompare() {
   ctx.font = FONT; ctx.lineWidth = 1; rect(0, 0, W2, H2, BGC);
   const ch = cur(), iv = cfg.interval, ms = INTERVALS[iv], A = parseLocal(cfg.cmpA), B = parseLocal(cfg.cmpB);
-  const narrow = innerWidth < 520, t = ch.sym + "|" + cfg.cmpB + "|" + cfg.cmpA + "|" + narrow;
+  const sym = cfg.cmpOther ? other().sym : ch.sym;       // Past 칸의 코인: 위 차트와 같은 코인 또는 반대 코인 (제목의 코인 이름을 눌러 바꿈)
+  const narrow = innerWidth < 520, t = sym + "|" + cfg.cmpB + "|" + cfg.cmpA + "|" + narrow;
   const esc = v => { v = String(v).replace(/[<>&]/g, ""); return narrow ? v.replace(/^20(\d\d)-(\d\d)-(\d\d)/, "$1.$2.$3") : v; };   // 좁은 화면: 22.05.26 21:00
-  if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${ch.sym}</b><span class="tag">PAST</span><span class="v">${esc(cfg.cmpB)}</span><span class="l">Now</span><span class="v">${esc(cfg.cmpA)}</span>`; }
+  if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${sym}</b><span class="sw">⇄</span><span class="tag">PAST</span><span class="v">${esc(cfg.cmpB)}</span><span class="l">Now</span><span class="v">${esc(cfg.cmpA)}</span>`; }
   if (!map) return;
-  const { pw, step, t0, dx } = map, view = map.view, top = 24, bot = H2 - 20, key = ch.sym + "|" + iv, st = cmpStore(key);
+  const { pw, step, t0, dx } = map, view = map.view, top = 24, bot = H2 - 20, key = sym + "|" + iv, st = cmpStore(key);
   const times = [], cs = [];
   for (let i = 0; i < view; i++) { const T = B + (t0 + i * ms - A); times.push(T); cs.push(findCandle(st, T, ms)); }
   const showDia = cfg.dia && !!DIA_RULES[iv];
@@ -1302,7 +1304,7 @@ function drawCompare() {
   const vs = vSlots(t0, view, ms, pw);
   for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, bot + 4, GRID); }
   if (cfg.cloud) {                                       // 과거 구간의 구름대
-    const p = pastCloud(ch.sym); pastNeed(p, times[0], times[view - 1] + ms, ms);
+    const p = pastCloud(sym); pastNeed(p, times[0], times[view - 1] + ms, ms);
     if (pastBusy(p) && Date.now() < restUntil) text("요청이 많아 잠시 쉬는 중…", 4, bot - 8, DIM);
     for (const [name, , , , cols] of CLOUD_SPECS) {
       const rs = times.map((T, i) => cs[i] ? pastAt(p, name, cs[i][0] + ms) : null);
@@ -1643,8 +1645,9 @@ document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
 }
 document.getElementById("b-dual").onclick = () => setDual(!cfg.dual);
 document.getElementById("cclose").onclick = () => cfg.dual ? setDual(false) : setCompare(false);
-document.getElementById("ctitle").onclick = () => {        // 제목(날짜) 클릭 = 기준 날짜 바꾸기 (같이 보기에서는 위·아래 코인 바꾸기)
+document.getElementById("ctitle").onclick = e => {         // 제목(날짜) 클릭 = 기준 날짜 바꾸기 (같이 보기에서는 위·아래 코인 바꾸기)
   if (cfg.dual) { setSym(other().sym); return; }
+  if (e.target.closest("b, .sw")) { cfg.cmpOther = !cfg.cmpOther; yz.cmp = 1; yo.cmp = 0; save(); dirty = true; return; }   // 코인 이름 클릭 = Past 칸 코인 바꾸기 (BTC ↔ ETH)
   if (ced.classList.contains("on")) { closeEditor(); return; }
   cedA.value = toField(cfg.cmpA); cedB.value = toField(cfg.cmpB); cedA.classList.remove("bad"); cedB.classList.remove("bad");
   cedHint.textContent = "YYYY-MM-DD HH:MM (내 기기 시간)"; cedHint.classList.remove("bad");
