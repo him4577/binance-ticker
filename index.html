@@ -324,7 +324,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-b";
+const BUILD = "1207-c";
 const diag = (() => {
   const K = "bticker_diag", t0 = Date.now(); let log = [], hb = null, hid = false, pull = false;
   try { log = JSON.parse(localStorage.getItem(K)) || []; hb = JSON.parse(localStorage.getItem(K + "_hb")); } catch (e) {}
@@ -737,6 +737,27 @@ function liveDiamond(cs, iv, live) {                        // 진행 중 봉에
   for (const side in hit) if (!(side in ago) || ago[side] >= DIA_GAP) return hit[side];
   return null;
 }
+// 돌파 다이아 (자체 신호): 종가가 직전 55봉 고가를 넘거나(매수 쪽, 캔들 아래) 저가를 깨고(매도 쪽, 캔들 위),
+//   그 봉 거래량이 직전 20봉 평균의 2배 이상(작게)·3배 이상(크게). 1시간·4시간 봉, 마감된 봉에만. 같은 쪽은 6봉에 한 번. 속 빈 흰 다이아
+const BRK_IV = { "1h": 1, "4h": 1 }, BRK_N = 55, BRK_VOL_N = 20, BRK_S = 2, BRK_L = 3, BRK_COLOR = "#ffffff", BRK_SIZE = { S: 4, L: 6 };
+function calcBreak(cs, iv) {
+  const out = new Map(); if (!BRK_IV[iv]) return out;
+  const last = {};
+  for (let i = BRK_N; i < cs.length - 1; i++) {
+    const k = cs[i]; let va = 0;
+    for (let j = i - BRK_VOL_N; j < i; j++) va += cs[j][5];
+    va /= BRK_VOL_N; if (!(va > 0) || !(k[5] > BRK_S * va)) continue;
+    let hh = -Infinity, ll = Infinity;
+    for (let j = i - BRK_N; j < i; j++) { if (cs[j][2] > hh) hh = cs[j][2]; if (cs[j][3] < ll) ll = cs[j][3]; }
+    const side = k[4] > hh ? "up" : k[4] < ll ? "dn" : null;
+    if (side && (!(side in last) || i - last[side] >= DIA_GAP)) { out.set(k[0], [side, k[5] > BRK_L * va ? "L" : "S"]); last[side] = i; }
+  }
+  return out;
+}
+function drawBreak(b, cx, k, y, top, bot) {
+  const s = BRK_SIZE[b[1]]; let cy = b[0] === "up" ? y(k[3]) + s + 4 : y(k[2]) - s - 4; cy = Math.min(Math.max(cy, top), bot + 6);
+  ctx.strokeStyle = BRK_COLOR; ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(cx, cy - s); ctx.lineTo(cx + s, cy); ctx.lineTo(cx, cy + s); ctx.lineTo(cx - s, cy); ctx.closePath(); ctx.stroke();
+}
 
 // ================= 차트 =================
 class Chart {
@@ -1030,9 +1051,10 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   // 다이아
   if (cfg.dia) {
     const key = [cfg.interval, n, n > 1 ? ch.candles[n - 2][0] : 0, ch.candles[0][0]].join();
-    if (key !== ch.diaKey) { [ch.dia, ch.diaLive] = calcDiamonds(ch.candles, cfg.interval); ch.diaKey = key; ch.diaNow = null; }
+    if (key !== ch.diaKey) { [ch.dia, ch.diaLive] = calcDiamonds(ch.candles, cfg.interval); ch.brk = calcBreak(ch.candles, cfg.interval); ch.diaKey = key; ch.diaNow = null; }
     const lastK = ch.candles[n - 1];
     vis.forEach((k, i) => {
+      const b = ch.brk && ch.brk.get(k[0]); if (b) drawBreak(b, (i + slot0) * step + step / 2, k, y, top, bot);
       let hit = ch.dia.get(k[0]);
       if (k === lastK && ch.diaLive) {                      // 진행 중 봉: 가격이 바뀔 때만 다시 판단, 조건이 맞는 동안만 보임
         const lk = k[2] + "," + k[3] + "," + k[4];
@@ -1328,8 +1350,9 @@ function drawCompare() {
     const first = have[0][0], last = have[have.length - 1][0], from = first - DIA_PAST_WARM * ms;
     const seq = st.keys.filter(t => t >= from && t <= last).map(t => st.rows.get(t));
     const dk = [key, seq[0][0], last, seq.length].join();
-    if (dk !== cmp.diaKey) { cmp.dia = calcDiamonds(seq.concat([seq[seq.length - 1]]), iv)[0]; cmp.diaKey = dk; }   // (맨 끝 봉까지 판단하도록 한 칸 덧붙임)
+    if (dk !== cmp.diaKey) { cmp.dia = calcDiamonds(seq.concat([seq[seq.length - 1]]), iv)[0]; cmp.brk = calcBreak(seq.concat([seq[seq.length - 1]]), iv); cmp.diaKey = dk; }   // (맨 끝 봉까지 판단하도록 한 칸 덧붙임)
     cs.forEach((k, i) => {
+      const b = k && cmp.brk && cmp.brk.get(k[0]); if (b) drawBreak(b, i * step + step / 2, k, y, top, bot);
       const hit = k && cmp.dia.get(k[0]); if (!hit) return;
       const kind = hit[0], cx = i * step + step / 2, s = DIA_SIZE[hit[1]];
       let cy = kind !== "mag" ? y(k[3]) + s + 4 : y(k[2]) - s - 4; cy = Math.min(Math.max(cy, top), bot + 6);
