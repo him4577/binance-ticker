@@ -366,7 +366,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-U";
+const BUILD = "1207-V";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1553,7 +1553,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     const m = pivAt(k[0]); if (!m) return;
     const wx = Math.round((i + slot0) * step + step / 2), hw = Math.max(0, Math.round((body - 1) / 2));
     const hh = Math.round(6 + (Math.min(m[1], PIV.TOP) - PIV.TH) / (PIV.TOP - PIV.TH) * 7);
-    ctx.restore(); rect(wx - hw, bot + 19 - hh, wx + 1 + hw, bot + 19, m[0] > 0 ? UP : DN); ctx.save(); ctx.beginPath(); ctx.rect(-step, top - 6, pw + 2 * step, bot - top + 12); ctx.clip();
+    ctx.restore(); ctx.globalAlpha = ch.piv.has(k[0]) ? 1 : 0.38; rect(wx - hw, bot + 19 - hh, wx + 1 + hw, bot + 19, m[0] > 0 ? UP : DN); ctx.globalAlpha = 1; ctx.save(); ctx.beginPath(); ctx.rect(-step, top - 6, pw + 2 * step, bot - top + 12); ctx.clip();
   });
   // 다이아
   if (cfg.dia) {
@@ -1562,7 +1562,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
       if (!hit) return;
       const kind = hit[0], cx = (i + slot0) * step + step / 2, s = DIA_SIZE[hit[1]];
       let cy = kind !== "mag" ? y(k[3]) + s + 4 : y(k[2]) - s - 4; cy = Math.min(Math.max(cy, top), bot + 6);
-      ctx.fillStyle = DIA_COLOR[kind]; ctx.beginPath(); ctx.moveTo(cx, cy - s); ctx.lineTo(cx + s, cy); ctx.lineTo(cx, cy + s); ctx.lineTo(cx - s, cy); ctx.fill();
+      ctx.globalAlpha = k[0] === lastK[0] && ch.diaLive ? 0.38 : 1; ctx.fillStyle = DIA_COLOR[kind]; ctx.beginPath(); ctx.moveTo(cx, cy - s); ctx.lineTo(cx + s, cy); ctx.lineTo(cx, cy + s); ctx.lineTo(cx - s, cy); ctx.fill(); ctx.globalAlpha = 1;
     });
   }
   ctx.restore();
