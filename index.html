@@ -324,7 +324,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-d";
+const BUILD = "1207-e";
 const diag = (() => {
   const K = "bticker_diag", t0 = Date.now(); let log = [], hb = null, hid = false, pull = false;
   try { log = JSON.parse(localStorage.getItem(K)) || []; hb = JSON.parse(localStorage.getItem(K + "_hb")); } catch (e) {}
@@ -674,7 +674,7 @@ const DIA_RULES = {
 // 큰 연두·큰 분홍 (5분 이상): wedom 캡처에는 없던 자체 기준 — 같은 종류 가운데 가장 과한 약 10% 만 크게. 뜨는 자리는 그대로
 DIA_RULES["3m"] = DIA_RULES["5m"];
 for (const iv of ["1h", "2h", "4h", "8h", "12h", "1d", "3d", "1w"]) DIA_RULES[iv] = DIA_RULES["15m"];   // 큰 봉: wedom 에는 없음 → 15분 규칙을 그대로 적용한 자체 신호
-const DIA_COLOR = { blue: "#0070f8", lime: "#48f800", mag: "#f800d0" }, DIA_SIZE = { S: 3.2, L: 5.5 }, DIA_WARM = 60, DIA_PAST_WARM = 600, DIA_GAP = 6;   // DIA_GAP: 같은 쪽 다이아는 6봉에 한 번만 (wedom 과 같게)
+const DIA_COLOR = { blue: "#0070f8", lime: "#48f800", mag: "#f800d0" }, DIA_SIZE = { S: 3.2, L: 5.5 }, DIA_WARM = 60, DIA_PAST_WARM = 600, DIA_GAP = 6;   // DIA_GAP: 같은 색 다이아는 6봉에 한 번만 (wedom 과 같게)
 function diaState(rules) {
   const st = { ema: {}, rsi: {}, atr: {}, pc: null };
   for (const r of rules) for (const [name] of r.conds.concat(...r.cls.map(c => c[2]))) {
@@ -724,9 +724,9 @@ function calcDiamonds(cs, iv) {                             // 마감된 캔들�
     diaStep(st, cs[i]);
     if (i < DIA_WARM) continue;
     const hit = diaEval(rules, st, cs, i);
-    for (const side in hit) if (!(side in last) || i - last[side] >= DIA_GAP) { out.set(cs[i][0], hit[side]); last[side] = i; }   // 같은 쪽은 6봉에 한 번
+    for (const side in hit) { const c = hit[side][0]; if (!(c in last) || i - last[c] >= DIA_GAP) { out.set(cs[i][0], hit[side]); last[c] = i; } }   // 같은 색은 6봉에 한 번 (wedom 처럼 종류별로 따로 셈)
   }
-  const ago = {}; for (const side in last) ago[side] = n - last[side];           // 진행 중 봉에서 본 '마지막 다이아가 몇 봉 전인지'
+  const ago = {}; for (const c in last) ago[c] = n - last[c];           // 진행 중 봉에서 본 '마지막 다이아가 몇 봉 전인지'
   return [out, [st, ago]];
 }
 function liveDiamond(cs, iv, live) {                        // 진행 중 봉에 지금 다이아가 떠야 하는지
@@ -734,7 +734,7 @@ function liveDiamond(cs, iv, live) {                        // 진행 중 봉에
   const [s0, ago] = live, st = { ema: { ...s0.ema }, rsi: Object.fromEntries(Object.entries(s0.rsi).map(([n, v]) => [n, [...v]])), atr: { ...s0.atr }, pc: s0.pc };
   diaStep(st, cs[cs.length - 1]);
   const hit = diaEval(rules, st, cs, cs.length - 1);
-  for (const side in hit) if (!(side in ago) || ago[side] >= DIA_GAP) return hit[side];
+  for (const side in hit) { const c = hit[side][0]; if (!(c in ago) || ago[c] >= DIA_GAP) return hit[side]; }
   return null;
 }
 
