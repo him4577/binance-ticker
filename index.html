@@ -366,7 +366,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-Q";
+const BUILD = "1207-R";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1479,7 +1479,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     const lkT = ch.candles[n - 1][0], lx = (n - 1 - start + slot0) * step + step / 2 + dx, fx0 = Math.round(lx + ((fcT - lkT) / ms - 1) * step), fx = Math.min(fx0, pw - 4), hw = 3;   // 자리는 한 가지 규칙: 예측 시각의 자리, 그 자리가 화면 밖이면 오른쪽 끝. 폭은 항상 같음
     const cl = v => Math.min(Math.max(y(v), top), bot), [co, ci] = FC_COL[fcS[0]];
     if (fx0 <= pw - 4) line(fx, top, fx, bot, GRID, [2, 3]);
-    rect(fx - hw + 1, cl(fcS[4]), fx + hw, cl(fcS[1]), co); rect(fx - hw + 1, cl(fcS[3]), fx + hw, cl(fcS[2]), ci);
+    ctx.globalAlpha = 0.55; rect(fx - hw + 1, cl(fcS[4]), fx + hw, cl(fcS[1]), co); rect(fx - hw + 1, cl(fcS[3]), fx + hw, cl(fcS[2]), ci); ctx.globalAlpha = 1;
     const m = Math.max(1, (fcT - Date.now()) / 60000), r1 = v => v < 9.95 ? +v.toFixed(1) : Math.round(v);
     const t = m < 59.5 ? Math.round(m) + "m" : m < 47.5 * 60 ? r1(m / 60) + "h" : m < 13.5 * 1440 ? r1(m / 1440) + "d" : r1(m / 10080) + "w";
     ctx.font = FONT.replace("500 11px", "600 9px"); text(t, fx + 3, Math.max(cl(fcS[4]) - 2, top + 8), fcS[0] > 0 ? UP : fcS[0] < 0 ? DN : DIM, "right", "bottom"); ctx.font = FONT;
@@ -1538,8 +1538,10 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   }
   // 캔들 (세로로 늘렸을 때 차트 칸 밖으로 안 나가게 잘라서)
   ctx.save(); ctx.beginPath(); ctx.rect(-step, top - 6, pw + 2 * step, bot - top + 12); ctx.clip();
-  for (let i = 0; i < vis.length; i++) {
-    const [t, o, h, l, c] = vis[i], cx = (i + slot0) * step + step / 2, col = c >= o ? UP : DN;
+  // 차트를 과거로 넘겼을 때는 오른쪽 여백(예측 띠가 있는 자리)에도 그다음 봉들을 이어 그림 → 띠 자리에서 차트가 끊겨 보이지 않고 봉이 띠 위로 지나감
+  const more = []; for (let q = end; q < n && (vis.length + more.length + slot0) * step + dx < pw; q++) more.push(ch.candles[q]);
+  for (let i = 0; i < vis.length + more.length; i++) {
+    const [t, o, h, l, c] = i < vis.length ? vis[i] : more[i - vis.length], cx = (i + slot0) * step + step / 2, col = c >= o ? UP : DN;
     const wx = Math.round(cx), hw = Math.max(0, Math.round((body - 1) / 2));   // 심지(1px)가 몸통 정중앙에 오도록 몸통을 심지 기준 좌우 같은 폭으로
     line(wx, y(h), wx, y(l), col);
     const y1 = Math.min(y(o), y(c)), y2 = Math.max(y(o), y(c));
