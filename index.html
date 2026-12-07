@@ -221,8 +221,8 @@
     .ed .lb { color:var(--dim); font-size:13px; flex:0 0 58px; }
     .ed input { font-size:16px; flex:1 1 auto; min-width:0; width:auto; min-height:44px; box-sizing:border-box; padding:8px 10px; border-radius:8px; border:1px solid #2b3139; background:transparent; color-scheme:dark; -webkit-appearance:none; appearance:none; }
     /* 날짜를 한 번에 앞뒤로 옮기는 버튼 (누르는 즉시 차트에 반영) */
-    .ed .nudge { display:flex; gap:4px; }
-    .ed .nudge span { cursor:pointer; user-select:none; text-align:center; padding:7px 0; flex:0 0 38px; border-radius:6px; border:1px solid #2b3139; background:transparent; font-size:12.5px; font-weight:500; font-variant-numeric:tabular-nums; }
+    .ed .nudge { display:flex; gap:3px; }
+    .ed .nudge span { cursor:pointer; user-select:none; text-align:center; padding:7px 0; flex:1 1 0; min-width:0; border-radius:6px; border:1px solid #2b3139; background:transparent; font-size:11px; letter-spacing:-.3px; white-space:nowrap; font-weight:500; font-variant-numeric:tabular-nums; }
     .ed .nudge span:active { background:var(--chip); }
     .ed .hint { display:none; } .ed .hint.bad { display:block; }
     .ed .btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px; }
@@ -291,9 +291,9 @@
     <div class="ed" id="ced">
       <span class="grip"></span>
       <span class="row"><span class="lb">Now (A)</span><input id="ced-a" inputmode="numeric" autocomplete="off"></span>
-      <span class="nudge" data-f="a"><span data-d="-1440">−1D</span><span data-d="-240">−4H</span><span data-d="-60">−1H</span><span data-d="-15">−15m</span><span data-d="15">+15m</span><span data-d="60">+1H</span><span data-d="240">+4H</span><span data-d="1440">+1D</span></span>
+      <span class="nudge" data-f="a"><span data-d="-1440">−1D</span><span data-d="-240">−4H</span><span data-d="-60">−1H</span><span data-d="-15">−15m</span><span data-d="-5">−5m</span><span data-d="5">+5m</span><span data-d="15">+15m</span><span data-d="60">+1H</span><span data-d="240">+4H</span><span data-d="1440">+1D</span></span>
       <span class="row"><span class="lb">Past (B)</span><input id="ced-b" inputmode="numeric" autocomplete="off"></span>
-      <span class="nudge" data-f="b"><span data-d="-1440">−1D</span><span data-d="-240">−4H</span><span data-d="-60">−1H</span><span data-d="-15">−15m</span><span data-d="15">+15m</span><span data-d="60">+1H</span><span data-d="240">+4H</span><span data-d="1440">+1D</span></span>
+      <span class="nudge" data-f="b"><span data-d="-1440">−1D</span><span data-d="-240">−4H</span><span data-d="-60">−1H</span><span data-d="-15">−15m</span><span data-d="-5">−5m</span><span data-d="5">+5m</span><span data-d="15">+15m</span><span data-d="60">+1H</span><span data-d="240">+4H</span><span data-d="1440">+1D</span></span>
       <span class="hint" id="ced-hint">바로 반영 · 휠/↑↓ 1시간 · PgUp/PgDn 하루</span>
       <span class="btns"><span class="b" id="ced-cancel">Cancel</span><span class="b ok" id="ced-apply">Apply</span></span>
     </div>
@@ -366,7 +366,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-T";
+const BUILD = "1207-U";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
