@@ -366,7 +366,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-N";
+const BUILD = "1207-O";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1460,9 +1460,9 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   // 예측 띠: 앞으로 (화면에 보이는 봉 수의 15%쯤 되는) 봉 수 뒤의 가능 범위 [기울기, 10, 25, 75, 90%] → 넓게(멀리) 볼수록 더 먼 앞·더 큰 범위. 최대 2주
   //  띠가 차트 밖으로 나가면 세로 범위를 넓혀 위·아래 끝이 다 보이게
   let fcS = null, fcT = 0;
-  if (cfg.fcst && ch.fc && ch.fc[1] && ch.fc[1][0] && ch.offset - fo <= 0 && vis.length > 1 && Date.now() - ch.fc[0] < 2.1e6) {
-    const lk = vis[vis.length - 1]; fcT = Math.min(lk[0] + fcN() * ms, ch.fc[0] + 900000 * 1345); fcS = fcGhost(ch.fc[1], ch.fc[0] + 900000, ms, lk[0], vis[vis.length - 2][4], fcT);
-    if (fcS) { hi = Math.max(hi, fcS[4]); lo = Math.min(lo, fcS[1]); }
+  if (cfg.fcst && ch.fc && ch.fc[1] && ch.fc[1][0] && n > 1 && Date.now() - ch.fc[0] < 2.1e6) {   // 차트를 과거로 넘겨도 계속 표시 (그때는 세로 범위는 안 넓힘)
+    const lk = ch.candles[n - 1]; fcT = Math.min(lk[0] + fcN() * ms, ch.fc[0] + 900000 * 1345); fcS = fcGhost(ch.fc[1], ch.fc[0] + 900000, ms, lk[0], ch.candles[n - 2][4], fcT);
+    if (fcS && ch.offset - fo <= 0) { hi = Math.max(hi, fcS[4]); lo = Math.min(lo, fcS[1]); }
   }
   [lo, hi] = yPad(lo, hi, bot - top); [lo, hi] = yScaled(lo, hi, which);
   if (ymap[which]) ymap[which].h = bot - top;
@@ -1476,7 +1476,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   if (fcS) {
     // 띠의 가로 자리 = 그 시각에 끝나는 봉이 놓일 자리 (차트를 왼쪽으로 밀어 오른쪽을 비웠을 때, 옅은 세로 점선과 함께)
     //  그 자리가 화면 밖이면(평소) 가격 칸 바로 왼쪽 끝에 붙여 둠. 어느 쪽이든 지금 봉보다 오른쪽이라 봉을 가리지 않음
-    const lkT = vis[vis.length - 1][0], fx0 = Math.round((vis.length - 1 + slot0) * step + step / 2 + ((fcT - lkT) / ms - 1) * step + dx), fx = Math.min(fx0, pw - 4);
+    const lkT = ch.candles[n - 1][0], fx0 = Math.round((n - 1 - start + slot0) * step + step / 2 + ((fcT - lkT) / ms - 1) * step + dx), fx = Math.min(fx0, pw - 4);
     const cl = v => Math.min(Math.max(y(v), top), bot), [co, ci] = FC_COL[fcS[0]];
     if (fx0 <= pw - 4) line(fx, top, fx, bot, GRID, [2, 3]);
     rect(fx - 2, cl(fcS[4]), fx + 3, cl(fcS[1]), co); rect(fx - 2, cl(fcS[3]), fx + 3, cl(fcS[2]), ci);
