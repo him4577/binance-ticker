@@ -152,11 +152,7 @@
   @keyframes ptrc { 0% { transform:rotate(0) scale(1); } 10% { transform:rotate(-14deg) scale(.76); } 32% { transform:rotate(102deg) scale(1.42); } 42%, 50% { transform:rotate(90deg) scale(1.25); } 66% { transform:rotate(187deg) scale(.8); } 76%, 100% { transform:rotate(180deg) scale(1); } }
   @keyframes ptrd { 0% { transform:rotate(0) scale(1); } 10% { transform:rotate(-22deg) scale(.58); } 32% { transform:rotate(194deg) scale(1.85); } 42%, 50% { transform:rotate(180deg) scale(1.5); } 66% { transform:rotate(370deg) scale(.72); } 76%, 100% { transform:rotate(360deg) scale(1); } }
   /* 닫힐 때: 전체가 부드럽게 돌면서 작아지고, 조각은 가운데로 모이며 사라짐 */
-  #ptr.out { transition:transform .42s cubic-bezier(.45,0,.25,1), opacity .22s ease-in .2s; }
-  #ptr.out svg > * { animation:ptrout .36s cubic-bezier(.5,0,.7,.2) both; }
-  #ptr.out .po { transform-origin:81.5% 81.5%; animation-delay:.05s; } #ptr.out .pt { transform-origin:18.5% 18.5%; animation-delay:.08s; }
-  #ptr.out .pl { animation-delay:.03s; } #ptr.out .pw { animation-delay:.11s; }
-  @keyframes ptrout { 0% { transform:scale(1); opacity:1; } 22% { transform:scale(1.18); opacity:1; } 100% { transform:scale(0); opacity:0; } }
+  #ptr.out { transition:transform .24s cubic-bezier(.45,0,.4,1), opacity .12s ease-in .09s; }
   .ptr-back { transition:transform .15s ease-out; }
   /* Cycle 탭: 반감기 구간별 '저점 대비 배수' — 가격 차트 자리를 통째로 바꿔 보여 줌 */
   #cyc { display:none; flex:1; flex-direction:column; min-height:0; }
@@ -329,7 +325,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-j";
+const BUILD = "1207-k";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2131,30 +2127,44 @@ requestAnimationFrame(render);
     if (y0 == null) return; y0 = null;
     if (d >= TRIG) {
       busy = true; loading();
-      try { sessionStorage.setItem("ptr", "1"); } catch (e) {}
+      try { sessionStorage.setItem("ptr", String(Date.now())); } catch (e) {}   // 조각 동작이 시작된 시각 → 새로 불러온 뒤 그 박자 그대로 이어감
       diag.pull();
-      setTimeout(() => location.reload(), 430);
+      setTimeout(() => location.reload(), 200);            // 화면이 제자리(HOLD)에 멈춘 직후 바로 새로 불러옴
     } else set(0, true);
   };
   addEventListener("touchend", end); addEventListener("touchcancel", () => { if (y0 != null) { y0 = null; set(0, true); } });
-  // 새로 불러온 직후: 내려온 화면 + 아이콘 그대로 시작 → 차트가 준비되면 화면이 올라가며 닫힘
-  let again = false; try { again = sessionStorage.getItem("ptr") === "1"; sessionStorage.removeItem("ptr"); } catch (e) {}
+  // 닫기: 조각이 지금 있는 자리·각도에서 그대로 가운데로 모이며 사라짐 (어느 순간에 끝나도 끊기거나 튀지 않음) + 전체가 돌며 작아짐
+  // (scale(0) 은 중간 모습을 계산할 수 없어 바로 튀므로 아주 작은 값으로)
+  const GATHER = [[pp, "translate(-38.7px, 38.7px) scale(.02)", 0], [pl, "translate(38.7px, -38.7px) scale(.02)", .01], [po, "translate(50px, 50px) scale(.02)", .02], [pt, "translate(-50px, -50px) scale(.02)", .03], [pw, "scale(.02)", .05]];
+  const close = () => {
+    const now = GATHER.map(([n]) => getComputedStyle(n).transform);
+    el.classList.remove("spin");
+    GATHER.forEach(([n], i) => { n.style.transition = "none"; n.style.transform = now[i] === "none" ? "" : now[i]; n.style.opacity = 1; });
+    void el.offsetWidth; el.classList.add("out");
+    for (const [n, to, dl] of GATHER) { n.style.transition = `transform .19s cubic-bezier(.5,0,.8,.4) ${dl}s, opacity .17s ease-in ${dl}s`; n.style.transform = to; n.style.opacity = 0; n._on = false; }
+    el.style.transition = ""; el.style.transform = el.style.transform.replace(/translateY\(([-\d.]+)px\).*/, (m, v) => `translateY(${v - 10}px) rotate(200deg) scale(.3)`); el.style.opacity = 0;
+    for (const n of parts()) { n.classList.remove("ptr-back"); n.style.transition = "transform .4s cubic-bezier(.55,0,.2,1)"; n.style.transform = ""; }   // 처음엔 천천히 → 아이콘이 먼저 사라진 뒤 화면이 올라와 겹치지 않음
+    setTimeout(() => {
+      for (const n of parts()) n.style.transition = "";
+      for (const [n, , off] of STEPS) { n.style.transition = "none"; n.style.transform = off; n.style.opacity = 0; n._on = false; }
+      armed = false; el.classList.remove("out", "arm"); d = 0; busy = false; if (typeof resize === "function") resize();
+    }, 470);
+  };
+  // 새로 불러온 직후: 내려온 화면 + 아이콘 그대로 시작 (조각 동작은 불러오기 전 박자를 이어감) → 차트가 준비된 바로 그 순간 닫힘
+  let again = 0; try { again = +sessionStorage.getItem("ptr") || 0; sessionStorage.removeItem("ptr"); } catch (e) {}
   if (again) {
     busy = true; armed = true; set(HOLD, false); for (const n of [pw, po, pt, pl, pp]) n.style.transition = n.style.transform = n.style.opacity = ""; el.style.opacity = 1; el.classList.add("spin");
+    const gone = Date.now() - again;
+    if (gone > 0 && gone < 15000) try { for (const a of el.getAnimations({ subtree: true })) a.currentTime = gone; } catch (e) {}
     const t0 = performance.now();
-    const close = () => {
-      el.classList.remove("spin"); void el.offsetWidth; el.classList.add("out");
-      el.style.transition = ""; el.style.transform = el.style.transform.replace(/translateY\(([-\d.]+)px\).*/, (m, v) => `translateY(${v - 14}px) rotate(270deg) scale(.25)`); el.style.opacity = 0;
-      for (const n of parts()) { n.classList.remove("ptr-back"); n.style.transition = "transform .4s cubic-bezier(.22,1,.36,1)"; n.style.transform = ""; }
-      setTimeout(() => { for (const n of parts()) n.style.transition = ""; pose(0); el.classList.remove("out"); d = 0; busy = false; if (typeof resize === "function") resize(); }, 470);
-    };
     const wait = () => {
       const dt = performance.now() - t0, ready = cfg.cyc || (charts[cfg.sym] && charts[cfg.sym].candles.length > 0);
-      if ((ready && dt > 370) || dt > 2500) close(); else setTimeout(wait, 60);
+      if (ready || dt > 2500) requestAnimationFrame(() => requestAnimationFrame(close));   // 차트가 실제로 그려진 다음 프레임에
+      else setTimeout(wait, 25);
     };
     wait();
   }
-  window.__ptr = { set, loading, pose };                   // (확인용)
+  window.__ptr = { set, loading, pose, close };                   // (확인용)
 })();
 </script>
 </body>
