@@ -95,7 +95,11 @@
   .ed.on { display:grid; grid-template-columns:auto auto; gap:6px 8px; align-items:center; }
   .ed input { font:inherit; font-size:13px; width:150px; background:#2b3139; color:var(--fg); border:1px solid #474d57; border-radius:4px; padding:4px 6px; outline:none; }
   .ed input:focus { border-color:var(--dim); } .ed input.bad { border-color:var(--dn); }
-  .ed .grip, .ed .nudge, .edbg { display:none; }
+  .ed .grip, .edbg { display:none; }
+  /* 날짜를 한 번에 앞뒤로 옮기는 버튼 (PC 화면에서도) */
+  .ed .nudge { grid-column:1 / 3; display:flex; gap:3px; }
+  .ed .nudge span { cursor:pointer; user-select:none; text-align:center; padding:3px 0; flex:1 1 0; border-radius:4px; background:#2b3139; font-size:11px; font-weight:500; font-variant-numeric:tabular-nums; }
+  .ed .nudge span:hover { background:#474d57; }
   .ed .row { display:contents; }
   .ed .hint { grid-column:1 / 3; color:var(--dim); font-size:11px; }
   .ed .hint.bad { color:var(--dn); }
@@ -189,7 +193,7 @@
     .ed input { font-size:16px; flex:1 1 auto; min-width:0; width:auto; min-height:44px; box-sizing:border-box; padding:8px 10px; border-radius:8px; border:1px solid #2b3139; background:transparent; color-scheme:dark; -webkit-appearance:none; appearance:none; }
     /* 날짜를 한 번에 앞뒤로 옮기는 버튼 (누르는 즉시 차트에 반영) */
     .ed .nudge { display:flex; gap:4px; }
-    .ed .nudge span { cursor:pointer; user-select:none; text-align:center; padding:7px 0; flex:0 0 38px; border-radius:6px; border:1px solid #2b3139; font-size:12.5px; font-weight:500; font-variant-numeric:tabular-nums; }
+    .ed .nudge span { cursor:pointer; user-select:none; text-align:center; padding:7px 0; flex:0 0 38px; border-radius:6px; border:1px solid #2b3139; background:transparent; font-size:12.5px; font-weight:500; font-variant-numeric:tabular-nums; }
     .ed .nudge span:active { background:var(--chip); }
     .ed .hint { display:none; } .ed .hint.bad { display:block; }
     .ed .btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px; }
@@ -257,7 +261,7 @@
       <span class="nudge" data-f="a"><span data-d="-1440">−1D</span><span data-d="-240">−4H</span><span data-d="-60">−1H</span><span data-d="-15">−15m</span><span data-d="15">+15m</span><span data-d="60">+1H</span><span data-d="240">+4H</span><span data-d="1440">+1D</span></span>
       <span class="row"><span class="lb">Past (B)</span><input id="ced-b" inputmode="numeric" autocomplete="off"></span>
       <span class="nudge" data-f="b"><span data-d="-1440">−1D</span><span data-d="-240">−4H</span><span data-d="-60">−1H</span><span data-d="-15">−15m</span><span data-d="15">+15m</span><span data-d="60">+1H</span><span data-d="240">+4H</span><span data-d="1440">+1D</span></span>
-      <span class="hint" id="ced-hint">YYYY-MM-DD HH:MM (내 기기 시간)</span>
+      <span class="hint" id="ced-hint">바로 반영 · 휠/↑↓ 1시간 · PgUp/PgDn 하루</span>
       <span class="btns"><span class="b" id="ced-cancel">Cancel</span><span class="b ok" id="ced-apply">Apply</span></span>
     </div>
     <div class="edbg" id="ced-bg"></div>
@@ -320,7 +324,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1205-k";
+const BUILD = "1207-a";
 const diag = (() => {
   const K = "bticker_diag", t0 = Date.now(); let log = [], hb = null, hid = false, pull = false;
   try { log = JSON.parse(localStorage.getItem(K)) || []; hb = JSON.parse(localStorage.getItem(K + "_hb")); } catch (e) {}
@@ -1372,7 +1376,7 @@ function drawCompare() {
 // ================= 마우스 · 터치 =================
 //  마우스: 움직이면 십자선, 끌면 이동, 휠 확대/축소, 더블클릭 최신
 //  터치:   한 손가락 끌기 = 이동, 두 손가락 벌리기/모으기 = 확대/축소, 톡 = 십자선 켜기/끄기, 두 번 톡 = 최신
-let drag = null, lastDrag = 0, lastTap = 0;
+let drag = null, lastDrag = 0, lastTap = 0, lastTapAx = false;
 const pts = new Map();                                   // 화면에 닿아 있는 손가락
 const pos = e => { const r = e.currentTarget.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 // 부드러운 움직임 (조작할 때만. 캔들이 새로 그려질 때는 없음)
@@ -1382,6 +1386,7 @@ const pos = e => { const r = e.currentTarget.getBoundingClientRect(); return [e.
 const motion = { vx: 0, vy: 0, which: "main", zoom: null };
 function stopMotion() { motion.vx = motion.vy = 0; motion.zoom = null; }
 function goLatest() { stopMotion(); const ch = cur(); ch.offset = 0; ch.fo = 0; cfg.view = CANDLES; yz.main = yz.cmp = 1; yo.main = yo.cmp = 0; save(); dirty = true; }
+const resetY = which => { stopMotion(); yz[which] = 1; yo[which] = 0; dirty = true; };   // 가격 칸 두 번 누르기: 위아래로 늘린 것만 원래대로
 const onAxis = (p, which) => map && p[0] > (which === "main" ? W : W2) - 70;   // 오른쪽 가격 칸
 const clampView = v => Math.max(MIN_VIEW, Math.min(MAX_VIEW, v));
 const anchorOf = x => cur().offF() + cfg.view - x / ((map.pw - PAD_R) / cfg.view);     // 화면 x 지점에 있는 캔들 자리 (오른쪽 끝에서 몇 칸째)
@@ -1469,8 +1474,9 @@ function pointerEnd(e) {
   if (was && was.hold) clearTimeout(was.hold);
   if (was && was.touch && !was.moved && !was.pinch && !was.held) {    // 톡: 두 번이면 최신으로, 한 번이면 십자선 켜기/끄기
     const now = Date.now();
-    if (now - lastTap < 320) { goLatest(); mouse = null; lastTap = 0; }
-    else { if (mouse && mouseOn === which) mouse = null; else { mouse = p; mouseOn = which; } lastTap = now; }
+    const ax = !!was.axis || onAxis(p, which);
+    if (now - lastTap < 320 && ax === lastTapAx) { if (ax) resetY(which); else goLatest(); mouse = null; lastTap = 0; }
+    else { if (ax) mouse = null; else if (mouse && mouseOn === which) mouse = null; else { mouse = p; mouseOn = which; } lastTap = now; lastTapAx = ax; }
   }
   if (pts.size === 0) {
     if (was && was.pinch) save();
@@ -1490,7 +1496,7 @@ function pointerEnd(e) {
 cv.addEventListener("pointerup", pointerEnd);
 cv.addEventListener("pointercancel", pointerEnd);
 cv.addEventListener("pointerleave", e => { if (e.pointerType === "mouse" && mouseOn === which) { mouse = null; dirty = true; } });
-cv.addEventListener("dblclick", () => { if (Date.now() - lastDrag < 600) return; goLatest(); });
+cv.addEventListener("dblclick", e => { if (Date.now() - lastDrag < 600 || e.pointerType === "touch") return; if (onAxis(pos(e), which)) resetY(which); else goLatest(); });
 cv.addEventListener("wheel", e => {
   e.preventDefault();
   if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {          // 옆으로 스크롤(트랙패드) = 이동
@@ -1664,6 +1670,12 @@ for (const row of ced.querySelectorAll(".nudge")) row.onclick = e => {
   el.value = toField(fmtLocal(parseLocal(v) + d * 60e3)); liveApply();
 };
 cedA.addEventListener("change", liveApply); cedB.addEventListener("change", liveApply);
+for (const el of [cedA, cedB]) {                          // 칸 위에서 휠 · ↑↓ = 1시간씩, PageUp · PageDown = 하루씩 (데스크톱 앱과 같게)
+  const step = m => { const v = normalizeDate(el.value); if (!v) return; el.value = toField(fmtLocal(parseLocal(v) + m * 60e3)); liveApply(); };
+  el.addEventListener("wheel", e => { e.preventDefault(); step(e.deltaY < 0 ? 60 : -60); }, { passive: false });
+  el.addEventListener("keydown", e => { const m = { ArrowUp: 60, ArrowDown: -60, PageUp: 1440, PageDown: -1440 }[e.key]; if (m) { e.preventDefault(); step(m); } });
+  el.addEventListener("input", liveApply);
+}
 let cedBackup = null;
 ced.addEventListener("keydown", e => { if (e.key === "Enter") applyEditor(); else if (e.key === "Escape") closeEditor(); });
 
@@ -1909,7 +1921,8 @@ function cyDraw() {
   ctx = ctx1;
 }
 {
-  const pts = new Map(); let drag = null, lastTap = 0, lastDrag = 0;
+  const pts = new Map(); let drag = null, lastTap = 0, lastDrag = 0, lastTapAx = 0;
+  const resetY = () => { cyV.yz = 1; cyV.yo = 0; cyV.vy = 0; cy.dirty = true; };
   const pos = e => { const r = cv3.getBoundingClientRect(); return [e.clientX - r.left - (cy.geo ? cy.geo.axW : 50), e.clientY - r.top]; };   // 그림 기준 (왼쪽 숫자 칸은 음수)
   const span = () => cyV.x1 - cyV.x0, dayAt = x => cyV.x0 + x / cy.geo.pw * span();
   const onAxis = p => p[0] < 0;
@@ -1962,6 +1975,9 @@ function cyDraw() {
     const p = pos(e), was = drag;
     pts.delete(e.pointerId);
     if (was && was.hold) clearTimeout(was.hold);
+    if (was && was.touch && !was.moved && !was.pinch && was.axis) {      // 왼쪽 숫자 칸을 두 번 톡: 위아래로 늘린 것만 원래대로
+      const now = Date.now(); if (now - lastTapAx < 320) { resetY(); lastTapAx = 0; } else lastTapAx = now;
+    }
     if (was && was.touch && !was.moved && !was.pinch && !was.held && !was.axis) {   // 톡: 두 번이면 처음 화면, 한 번이면 십자선 켜기/끄기
       const now = Date.now();
       if (now - lastTap < 320) { cyReset(); cy.mouse = null; lastTap = 0; }
@@ -1982,7 +1998,7 @@ function cyDraw() {
   };
   cv3.addEventListener("pointerup", end); cv3.addEventListener("pointercancel", end);
   cv3.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") { cy.mouse = null; cy.dirty = true; } });
-  cv3.addEventListener("dblclick", () => { if (Date.now() - lastDrag < 600) return; cyReset(); });
+  cv3.addEventListener("dblclick", e => { if (Date.now() - lastDrag < 600 || e.pointerType === "touch") return; if (onAxis(pos(e))) resetY(); else cyReset(); });
   cv3.addEventListener("wheel", e => {
     e.preventDefault(); const g = cy.geo; if (!g) return;
     if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { cyV.zoom = null; cySetX(cyV.x0 + e.deltaX / g.pw * span(), span()); return; }
