@@ -254,7 +254,7 @@
     <span class="chip" id="b-ohlc">OHLC</span>
     <span class="chip" id="b-cloud">Cloud</span>
     <span class="chip" id="b-dia">Diamond</span>
-    <span class="chip" id="b-fc" title="예측 캔들 (다음 봉들의 예상 범위)">Fcst</span>
+    <span class="chip" id="b-fc" title="예측 (다음 봉들의 예상 범위)">Fcst</span>
     <span class="chip" id="b-dual" title="BTC·ETH 같이 보기">BE</span>
     <span class="chip vs" id="b-vs" title="과거 같은 흐름과 비교">PAST</span>
     <span class="chip" id="b-pos" title="내 포지션"><svg viewBox="0 0 14 10" width="14" height="10"><path d="M1 1h12M1 5h12M1 9h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg></span>
@@ -334,7 +334,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-D";
+const BUILD = "1207-E";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -629,7 +629,7 @@ const FC_CL = [["white", 1 / 15, [10, 150, 1440], 1.0379, [0.307, 0.387, 0.306],
 const FC_NEED = { "15m": 29999, "1h": 8999, "4h": 5999 };               // 쓰는 닫힌 봉 수 (받아 둔 기록에서 진행 중 봉 하나를 뺀 길이. 데스크톱과 같게)
 const FC_L = [1, 2, 4, 8, 16, 32, 48, 96, 192, 288, 672, 1344];         // 모델·범위표가 있는 기간 (15분봉 개수)
 const FC_Z1 = [-0.711, -0.348, 0.353, 0.711];                           // 15분 뒤 범위(조건 없이): 10·25·75·90%. 15분보다 짧은 기간은 이걸 시간의 제곱근으로 줄여 씀 (1분·5분 자료로 확인)
-const FC_COL = { 1: "#257c5d", "-1": "#9d3445", 0: "#59606a" };         // 오름 쪽 / 내림 쪽 / 중립 (캔들보다 차분하게: 배경과 섞은 색)
+const FC_COL = { 1: ["#1b312e", "#1e483c"], "-1": ["#372029", "#562631"], 0: ["#272a31", "#363a43"] };   // 오름 쪽 / 내림 쪽 / 중립 → [꼬리 범위 색, 몸통 범위 색]. 배경에 아주 연하게 섞은 색
 const padR = pw => cfg.fcst ? (pw < 420 ? 40 : 56) : PAD_R;             // 마지막 캔들 오른쪽 여백: 예측을 켜면 예측 캔들이 들어갈 만큼 (좁은 화면 / 넓은 화면)
 // 예측 캔들 하나: closeT 에 끝날 (아직 없는) 봉의 [기울기, 10%, 25%, 75%, 90% 가격]. 낼 수 없으면 null
 //  15분 이상 봉: 마지막 15분봉 마감(te) 기준. 기간 사이는 범위표를 이어서 씀. 색은 그 시각이 속한 구간(15분~4시간)의 기울기
@@ -1292,6 +1292,27 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   const span = (hi - lo) || 1, y = p => bot - yFrac(p, lo, hi) * (bot - top);
   const step = (pw - padR(pw)) / cfg.view, body = Math.max(1, step * 0.6), slot0 = view - emptyR - vis.length, dx = -fo * step;
   if (which === "main") map = { lo, span, top, bot, pw, step, slot0, vis, t0, view, dx };
+  // 예측 면: 마지막 캔들 오른쪽 빈 자리에, 이 차트의 봉 단위로 다음 봉들의 예상 범위를 아주 연한 면으로
+  //  조금 진한 안쪽 = 몸통(절반이 들어온 범위 25~75%), 더 연한 바깥 = 꼬리(10~90%)
+  //  맨 아래층에 깔아서 기준선·캔들·글자가 그 위에 옴
+  //  초록빛 = 오르는 쪽으로 기움 / 붉은빛 = 내리는 쪽 / 회색 = 어느 쪽도 아님(또는 방향을 내지 않는 기간)
+  if (cfg.fcst && ch.fc && ch.fc[1] && ch.offset - fo <= 0 && vis.length > 1 && Date.now() - ch.fc[0] < 2.1e6) {
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
+    const te = ch.fc[0] + 900000, lk = vis[vis.length - 1], pc = vis[vis.length - 2][4], G = [];
+    const x0 = (vis.length - 1 + slot0) * step + step / 2, xa = Math.ceil((vis.length + slot0) * step), xb = pw - 3 - dx;
+    while (G.length < 400 && x0 + (G.length - 1) * step < xb) {   // 봉마다 범위 (진행 중인 봉부터, 화면 끝을 한 칸 넘을 때까지)
+      const g = fcGhost(ch.fc[1], te, ms, lk[0], pc, lk[0] + (G.length + 1) * ms); if (!g) break;
+      G.push([g[0], y(g[4]), y(g[3]), y(g[2]), y(g[1])]);
+    }
+    for (let x = xa; x < xb; x++) {                       // 세로 한 줄씩: 봉과 봉 사이는 곧게 이어서
+      const u = (x + .5 - x0) / step, j = Math.floor(u), a = G[j], b = G[j + 1]; if (!a || !b) break;
+      const w = u - j, yy = q => Math.round(a[q] + (b[q] - a[q]) * w), col = FC_COL[b[0]];
+      const o1 = Math.max(yy(1), top), o2 = Math.min(yy(4), bot), i1 = Math.max(yy(2), top), i2 = Math.min(yy(3), bot);   // 차트 칸을 넘는 부분은 자름
+      if (o2 > o1) rect(x, o1, x + 1, o2, col[0]);
+      if (i2 > i1) rect(x, i1, x + 1, i2, col[1]);
+    }
+    ctx.restore();
+  }
   for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = yAt(fr, lo, hi); line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
   const vs = vSlots(t0, view, ms, pw);
@@ -1380,19 +1401,6 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
       if (yy < top - 6 || yy > bot + 6) continue;
       const tw = ctx.measureText(fmt(p)).width, toR = cx + 20 + tw < pw, x2 = toR ? cx + 14 : cx - 14;
       line(cx, yy, x2, yy, FG); text(fmt(p), toR ? x2 + 3 : x2 - 3, yy, FG, toR ? "left" : "right");
-    }
-  }
-  // 예측 캔들: 마지막 캔들 오른쪽 빈 자리에, 이 차트의 봉 단위로 다음 봉들을 흐린 캔들로 (몸통 = 절반이 들어온 범위 25~75%, 꼬리 = 10~90%)
-  //  초록 = 오르는 쪽으로 기움 / 빨강 = 내리는 쪽 / 회색 = 어느 쪽도 아님(또는 방향을 내지 않는 기간)
-  if (cfg.fcst && ch.fc && ch.fc[1] && ch.offset - fo <= 0 && vis.length > 1 && Date.now() - ch.fc[0] < 2.1e6) {
-    const te = ch.fc[0] + 900000, lk = vis[vis.length - 1], pc = vis[vis.length - 2][4], hw = Math.max(0, Math.round((body - 1) / 2));
-    for (let j = 1; j < 400; j++) {
-      const wx = Math.round((vis.length - 1 + j + slot0) * step + step / 2); if (wx + hw > pw - 3 - dx) break;
-      const g = fcGhost(ch.fc[1], te, ms, lk[0], pc, lk[0] + (j + 1) * ms); if (!g) break;
-      const col = FC_COL[g[0]], ya = Math.max(Math.round(y(g[4])), top), yb = Math.min(Math.round(y(g[1])), bot);   // 차트 칸을 넘는 부분은 자름
-      if (yb > ya) line(wx, ya, wx, yb, col);
-      const y1 = Math.max(Math.round(y(g[3])), top), y2 = Math.min(Math.round(y(g[2])), bot);
-      if (y2 >= y1) rect(wx - hw, y1, wx + 1 + hw, Math.max(y2, y1 + 1), col);
     }
   }
   ctx.restore();
