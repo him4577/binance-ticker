@@ -333,7 +333,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-s";
+const BUILD = "1207-t";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -529,7 +529,8 @@ connectSpot();
 // 고점·저점 막대 (2026-12-07, 다이아를 켰을 때 캔들 아래): 최근 K봉 신저가(신고가)를 찍은 봉 아래에, 그 자리가 저점(고점)으로 남을 확률만큼 높은 막대
 //   확률 = 과거 캔들(BTC·ETH, 1분~4시간 약 23만 봉)에 맞춘 식. 극점에서 되돌린 폭(ATR 배수)이 클수록, 직전 낙폭 대비 되돌림이 클수록, 변동성이 커진 때일수록 높음
 //   극점 뒤 W봉까지 가격이 바뀔 때마다 다시 계산(막대가 자라거나 줄어듦, SHOW 밑이면 숨김, 더 낮은 저점이 나오면 사라짐). 그 뒤에는 KEEP 이상만 남김
-const PIV = { K: 30, W: 3, SHOW: 0.25, KEEP: 0.40, WARM: 100, B: [-3.2178, 1.5711, -0.2081, 0.5518, 0.0323, 0.5042, 0.0593] };
+//   (12-07 다시 맞춤: 너무 자주 떠서 큰 구간만 — 최근 100봉 신고가·신저가가 뒤 60봉을 버틸 확률, 50% 이상일 때만 표시)
+const PIV = { K: 100, W: 3, SHOW: 0.5, KEEP: 0.5, TOP: 0.75, WARM: 130, B: [-4.0372, 1.3551, -0.1737, 0.7946, 0.0534, 0.7792, 0.0655, 0.0205] };
 function pivAtr(cs, n) {                                    // ATR14 · ATR50 (캔들 0..n-1)
   const a14 = new Float64Array(n), a50 = new Float64Array(n);
   for (let i = 0; i < n; i++) {
@@ -548,8 +549,8 @@ function pivP(cs, e, i, d, ae, a14i, a50i) {                // 봉 e 가 저점(
   }
   for (let q = e + 1; q <= i; q++) if ((cs[q][X] - ext) * d <= 0) return 0;   // 그 뒤에 더 낮아짐(높아짐)
   const clip = (v, a, b) => Math.min(Math.max(v, a), b), B = PIV.B;
-  const u = (cs[i][4] - ext) * d / a14i, drop = (opp - ext) * d / ae, rng = (cs[e][2] - cs[e][3]) / ae, up = clip(u, 0, 4);
-  const z = B[0] + B[1] * up + B[2] * up * up + B[3] * clip(u / Math.max(drop, 1e-9), 0, 1) + B[4] * clip(u / Math.max(rng, 1e-9), 0, 3) + B[5] * clip(a14i / a50i, 0.5, 2) + B[6] * (i - e);
+  const u = (cs[i][4] - ext) * d / a14i, drop = (opp - ext) * d / ae, rng = (cs[e][2] - cs[e][3]) / ae, up = clip(u, 0, 5);
+  const z = B[0] + B[1] * up + B[2] * up * up + B[3] * clip(u / Math.max(drop, 1e-9), 0, 1) + B[4] * clip(u / Math.max(rng, 1e-9), 0, 3) + B[5] * clip(a14i / a50i, 0.5, 2) + B[6] * (i - e) + B[7] * clip(drop, 0, 25);
   return 1 / (1 + Math.exp(-z));
 }
 function pivCalc(cs) {                                      // 마감된 캔들로 굳은 막대 {시각: [방향, 확률]} + 진행 중 구간 계산용 상태
@@ -1134,7 +1135,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   if (pivAt) vis.forEach((k, i) => {
     const m = pivAt(k[0]); if (!m) return;
     const wx = Math.round((i + slot0) * step + step / 2), hw = Math.max(0, Math.round((body - 1) / 2));
-    const hh = Math.round(3 + (Math.min(m[1], 0.7) - PIV.SHOW) / (0.7 - PIV.SHOW) * 10);
+    const hh = Math.round(4 + (Math.min(m[1], PIV.TOP) - PIV.SHOW) / (PIV.TOP - PIV.SHOW) * 9);
     ctx.restore(); rect(wx - hw, bot + 19 - hh, wx + 1 + hw, bot + 19, m[0] > 0 ? UP : DN); ctx.save(); ctx.beginPath(); ctx.rect(-step, top - 6, pw + 2 * step, bot - top + 12); ctx.clip();
   });
   // 다이아
