@@ -311,7 +311,7 @@ const INTERVALS = { "1m": 60e3, "3m": 180e3, "5m": 300e3, "15m": 900e3, "1h": 36
 const IV_LABEL = { "1d": "1D", "3d": "3D", "1w": "1W" };
 const DAILY = ["1d", "3d", "1w"];
 const UP = "#2ebd85", DN = "#f6465d", FG = "#eaecef", DIM = "#848e9c", GRID = "#252a33", CROSS = "#848e9c", CROSS_C = "#eaecef", BGC = "#181a20", TAG = "#474d57";
-const CANDLES = 60, MIN_VIEW = 15, MAX_VIEW = 500, MAX_KEEP = 3000, OLDER_BATCH = 500, PAD_R = 14;
+const CANDLES = 60, MIN_VIEW = 15, MAX_VIEW = 500, MAX_KEEP = 6000, OLDER_BATCH = 500, PAD_R = 14;
 const cfg = Object.assign({ sym: "BTCUSDT", interval: "1m", view: 60, ohlc: true, cloud: true, dia: true, log: false,
                             compare: false, dual: false, cmpOther: false, cmpA: "2026-11-27 23:00", cmpB: "2022-06-02 17:00" },   // 비교 기준 (내 기기 시간)
   (() => { try { return JSON.parse(localStorage.getItem("bticker") || "{}"); } catch (e) { return {}; } })());
@@ -325,7 +325,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-g";
+const BUILD = "1207-h";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -394,14 +394,20 @@ async function limited(fn) {
   netBusy++;
   try { return await fn(); } finally { netBusy--; const n = netWait.shift(); if (n) n(); }
 }
+async function fetchSpot(sym, iv, limit, end, start) {     // 현물 봉 (선물 기록이 시작되기 전 구간용)
+  let url = `${SPOT_REST}?symbol=${sym}&interval=${iv}&limit=${limit}`;
+  if (start != null) url += `&startTime=${start}`;
+  if (end != null) url += `&endTime=${end}`;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("http " + r.status);
+  return (await r.json()).map(k => [+k[0], +k[1], +k[2], +k[3], +k[4], +k[5]]);
+}
 async function fetchWin(sym, iv, ws, we, bulk = true) {               // 한 구간(최대 1000봉). 선물 기록이 없는 앞부분은 현물로
   const ms = INTERVALS[iv];
   let got = await fetchKlines(sym, iv, 1000, we, ws, bulk);
   const first = got.length ? got[0][0] : we + 1;
   if (first >= ws + ms) {
-    const r = await fetch(`${SPOT_REST}?symbol=${sym}&interval=${iv}&limit=1000&startTime=${ws}&endTime=${first - 1}`);
-    if (!r.ok) throw new Error("http " + r.status);
-    got = (await r.json()).map(k => [+k[0], +k[1], +k[2], +k[3], +k[4], +k[5]]).concat(got);
+    got = (await fetchSpot(sym, iv, 1000, first - 1, ws)).concat(got);
   }
   return got;
 }
@@ -625,7 +631,23 @@ class CloudData {
         }));
         this.hist = hist;
       } else {
-        for (const tf in HIST_COUNT) {                    // 새로 생긴 봉만 (오래 비었으면 그만큼 더)
+        // 새로 생긴 봉만. 1분봉 하나만 받고 5분·15분·1시간·4시간 봉은 그 1분봉을 묶어서 이어 만듦 (거래소가 주는 값과 같음 → 1분에 요청 5번이 1번으로)
+        const k1 = this.k["1m"], gap = k1 && k1.length ? Math.floor((Date.now() - k1[k1.length - 1][0]) / 60e3) + 3 : 1e9, direct = new Set();
+        if (gap <= 600) {
+          const rows = await fetchKlines(this.sym, "1m", Math.max(gap, 3));
+          for (const r of rows) this.hist["1m"].set(r[0], r);
+          for (const tf in HIST_COUNT) {
+            if (tf === "1m") continue;
+            const ms = BASE_MS[tf], h = this.hist[tf];
+            for (const r of rows) {
+              const b = r[0] - r[0] % ms, o = h.get(b);
+              if (o) h.set(b, [b, o[1], Math.max(o[2], r[2]), Math.min(o[3], r[3]), r[4], o[5]]);
+              else if (r[0] === b) h.set(b, [b, r[1], r[2], r[3], r[4], r[5]]);
+              else { direct.add(tf); break; }               // 그 봉의 첫 1분봉이 없음 → 이 봉 종류는 직접 받음
+            }
+          }
+        } else for (const tf in HIST_COUNT) direct.add(tf);   // 오래 비웠음 → 봉 종류마다 직접 (그만큼 더)
+        for (const tf of direct) {
           const ks = this.k[tf], need = ks && ks.length ? Math.floor((Date.now() - ks[ks.length - 1][0]) / BASE_MS[tf]) + 3 : 1500;
           for (const r of await fetchKlines(this.sym, tf, Math.min(Math.max(need, 3), 1500))) this.hist[tf].set(r[0], r);
         }
@@ -751,7 +773,7 @@ class Chart {
     if (this.candles.length && this.iv && !this.stale) (this.cache || (this.cache = {}))[this.iv] = this.candles;
     const g = ++this.gen, iv = cfg.interval, hit = this.cache && this.cache[iv];
     this.iv = iv; this.candles = hit || []; this.stale = !!hit;
-    this.offset = 0; this.fo = 0; this.noMore = false; this.loadingOlder = false; this.status = "";
+    this.offset = 0; this.fo = 0; this.noMore = false; this.spotOld = false; this.loadingOlder = false; this.status = "";
     if (hit) redrawAll();
     try {
       const rows = await fetchKlines(this.sym, iv, 560);
@@ -783,7 +805,9 @@ class Chart {
     if (this.loadingOlder || this.noMore || !this.candles.length) return;
     this.loadingOlder = true; const g = this.gen;
     try {
-      const rows = await fetchKlines(this.sym, cfg.interval, OLDER_BATCH, this.candles[0][0] - 1);
+      const end = this.candles[0][0] - 1, older = r => r.filter(k => k[0] <= end);
+      let rows = this.spotOld ? [] : older(await fetchKlines(this.sym, cfg.interval, OLDER_BATCH, end));
+      if (!rows.length && g === this.gen) { this.spotOld = true; rows = older(await fetchSpot(this.sym, cfg.interval, OLDER_BATCH, end)); }   // 선물 기록이 끝난 앞쪽은 현물 봉으로 이어 붙임 (Past 차트와 같은 방식)
       if (g === this.gen) {
         const first = this.candles[0][0], data = rows.filter(k => k[0] < first);
         if (!data.length || this.candles.length + data.length >= MAX_KEEP) this.noMore = true;
