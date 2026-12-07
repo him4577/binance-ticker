@@ -333,7 +333,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-p";
+const BUILD = "1207-q";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -528,7 +528,7 @@ connectSpot();
 //   ["MIX3", [짧은, 중간, 긴], 폭 계수 k, [섞는 비율 3개]] — wedom 캡처 수천 점 + 11-30·12-04 화면 값으로 맞춤 (BTC·ETH 같은 공식)
 // 꺾임 신호: 구름대 가운데 선이 크게 꺾이고(N봉 기울기 변화가 반폭의 TH 배 이상) 최근 M봉 안에 같은 방향 다이아가 있을 때 캔들 아래에 막대 하나
 //   초록 = 위로 꺾임 + 아래쪽(연두·파랑) 다이아, 빨강 = 아래로 꺾임 + 위쪽(분홍) 다이아. 진행 중 봉에서도 판단 → 조건이 풀리면 사라짐
-const SIG = { N: 5, M: 10, TH: 0.6 };
+const SIG = { N: 2, M: 4, TH: 0.15 };   // 2026-12-07: 과거 캔들(BTC·ETH, 1분~4시간)에서 실제 고점·저점 근처에 가장 고르게 뜨는 값
 const SIG_CLOUD = { "1m": "white", "3m": "green", "5m": "green", "15m": "orange", "1h": "teal", "2h": "teal" };   // 그 밖(4시간 이상)은 4시간 구름대
 const CLOUD_SPECS = [
   ["white",  "1m",  ["MIX3", [10, 150, 1440], 1.0379, [0.307, 0.387, 0.306]], null, ["#eeeeee", "#a6a6a6"]],
