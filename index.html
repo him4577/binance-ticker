@@ -377,7 +377,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1208-E";
+const BUILD = "1208-F";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1419,6 +1419,30 @@ function posLiq(sym, p) {                                 // 보유 USDT 가 다
   const v = p.side === "S" ? (p.entry * p.qty + u) / (p.qty * (1 + m)) : (p.entry * p.qty - u) / (p.qty * (1 - m));
   return v > 0 ? v : null;
 }
+// 스탑 주문이 체결된 뒤의 예상 청산가 (교차 증거금만). 지금 거래소 청산가에 맞춰 놓고(K) 체결로 바뀌는 것만 반영: 실현 손익 → 지갑, 수량·평단
+//  같은 코인 스탑은 가격에 가까운 것부터 차례로 누적, 다른 코인 스탑은 그 코인이 스탑 가격까지 간 상태로 계산. → [{ o(주문), lb(차트 표), v(청산가) }]
+function stopLiqs(sym, p) {
+  if (!p.api || p.iso) return [];
+  const s = p.side === "S" ? -1 : 1, m = MMR[sym] || 0.005, out = [], isSL = o => o.lb.startsWith("SL");
+  const px = (sy, q) => +latest[sy] || q.entry, near = (sy, q) => (a, b) => Math.abs(a.trig - px(sy, q)) - Math.abs(b.trig - px(sy, q));
+  let K;
+  if (p.liq > 0) K = p.liq * p.qty * (m - s) + s * p.qty * p.entry;
+  else if (api.acc) { K = api.acc.wallet + api.acc.other; for (const sy of SYMS) { const q = api.pos[sy]; if (q && sy !== sym && !q.iso) K += posPnl(q, px(sy, q)) - (MMR[sy] || 0.005) * px(sy, q) * q.qty; } }
+  else return [];
+  const put = (o, lb, k, Q, EP) => { const v = (k - s * Q * EP) / (Q * (m - s)); if (v > 0 && isFinite(v) && !(p.liq > 0 && Math.abs(v - p.liq) < p.liq * 2e-5)) out.push({ o, lb, v }); };
+  const step = (q, o, st) => {                            // 주문 하나 체결: 줄이는 주문 = 실현 손익, 늘리는 주문 = 평단 이동
+    if ((q.side === "S") === o.buy) { const a = Math.min(o.qty, st.Q); st.R += (o.trig - st.EP) * a * (q.side === "S" ? -1 : 1); st.Q -= a; }
+    else { st.EP = (st.EP * st.Q + o.trig * o.qty) / (st.Q + o.qty); st.Q += o.qty; }
+  };
+  let st = { Q: p.qty, EP: p.entry, R: 0 };
+  for (const o of (api.ord[sym] || []).filter(isSL).sort(near(sym, p))) { step(p, o, st); if (st.Q < 1e-9) break; put(o, o.lb, K + st.R, st.Q, st.EP); }
+  for (const sy of SYMS) {
+    const q = api.pos[sy]; if (!q || sy === sym || q.iso) continue;
+    const sx = q.side === "S" ? -1 : 1, mx = MMR[sy] || 0.005, nx = px(sy, q), was = sx * (nx - q.entry) * q.qty - mx * nx * q.qty; st = { Q: q.qty, EP: q.entry, R: 0 };
+    for (const o of (api.ord[sy] || []).filter(isSL).sort(near(sy, q))) { step(q, o, st); put(o, sy.replace("USDT", "") + " " + o.lb, K + st.R + sx * (o.trig - st.EP) * st.Q - mx * o.trig * st.Q - was, p.qty, p.entry); }
+  }
+  return out;
+}
 const fmtU = v => (v >= 0 ? "+" : "−") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function drawPos(ch, y, top, bot, pw, W) {
   const p = posOf(ch.sym); if (!p || p.off) return;
@@ -1435,6 +1459,10 @@ function drawPos(ch, y, top, bot, pw, W) {
   const ey = Math.round(y(p.entry)), cy = Math.min(Math.max(ey, top + 8), bot - 8);   // 화면 밖이면 선 없이 가장자리에 표만
   const its = [], liq = posLiq(ch.sym, p);
   if (liq) { const ly = Math.round(y(liq)); if (ly >= top && ly <= bot) its.push({ ly, line: () => { ctx.globalAlpha = .8; line(0, ly, pw, ly, LIQ); ctx.globalAlpha = 1; }, tag: ty => tags(ty, [["Liq. " + fmt(liq), LIQ, true]]) }); }
+  for (const e of stopLiqs(ch.sym, p)) {                  // 스탑 체결 뒤 예상 청산가: 주황 점선 + 빈 표
+    const ly = Math.round(y(e.v)); if (ly < top || ly > bot) continue;
+    its.push({ ly, line: () => { ctx.globalAlpha = .6; line(0, ly, pw, ly, LIQ, [2, 3]); ctx.globalAlpha = 1; }, tag: ty => tags(ty, [[e.lb + " → Liq. " + fmt(e.v), LIQ, false]]) });
+  }
   for (const o of posStops(ch.sym, p)) {
     const ly = Math.round(y(o.trig)); if (ly < top || ly > bot) continue;
     const c = o.buy ? UP : DN, sp = stopPnl(p, o), list = [[o.lb + " " + q3(o.qty), c, false]]; if (sp != null) list.push(["PnL " + fmtU(sp), c, false, cu(sp)]);
@@ -2196,9 +2224,10 @@ document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
       h = `<div class="ph"><i class="${S ? "s" : "l"}">${S ? "S" : "L"}</i><b>${sym}</b><span>Perp</span><span>${p.iso ? "Isolated" : "Cross"}${p.lev ? " " + p.lev + "X" : ""}</span></div>`
         + `<div class="pp"><span><em>PNL (USDT)</em><b class="${cl(pnl)}">${fmtU(pnl)}</b></span><span class="r"><em>ROI</em><b class="${cl(pnl)}">${p.usdt > 0 ? fmtU(pnl / p.usdt * 100) + "%" : "–"}</b></span></div>`
         + `<div class="pg"><span><em>Size (${base})</em><b>${q3(p.qty)}</b></span><span class="r"><em>Margin (USDT)</em><b>${fmt(p.usdt)}</b></span><span><em>Entry Price</em><b>${fmt(p.entry)}</b></span><span class="r"><em>Liq.Price</em><b>${liq ? fmt(liq) : "–"}</b></span></div>`;
+      const sl = stopLiqs(sym, p);
       for (const o of posStops(sym, p)) {
-        const sp = stopPnl(p, o);
-        h += `<div class="po"><b class="${o.buy ? "up" : "dn"}">${o.name} / ${o.buy ? "Buy" : "Sell"}</b><span>${o.mark ? "Mark" : "Last"} Price ${o.ge ? "≥" : "≤"} ${fmt(o.trig)}</span><em>Amount (${base}) ${q3(o.qty)}</em><span class="${sp == null ? "" : cl(sp)}">${sp == null ? "" : "PnL " + fmtU(sp)}</span></div>`;
+        const sp = stopPnl(p, o), e = sl.find(x => x.o === o);
+        h += `<div class="po"><b class="${o.buy ? "up" : "dn"}">${o.name} / ${o.buy ? "Buy" : "Sell"}</b><span>${o.mark ? "Mark" : "Last"} Price ${o.ge ? "≥" : "≤"} ${fmt(o.trig)}</span><em>Amount (${base}) ${q3(o.qty)}</em><span class="${sp == null ? "" : cl(sp)}">${sp == null ? "" : "PnL " + fmtU(sp)}</span>${e ? `<em>Liq.Price after</em><span>${fmt(e.v)}</span>` : ""}</div>`;
       }
     }
     h = top + h; if (h !== card._h) card.innerHTML = card._h = h;
