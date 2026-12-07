@@ -140,6 +140,20 @@
   #api-box { display:none; flex-direction:column; gap:8px; } #api-box.on { display:flex; }
   #api-box input { text-align:left; } #api-sec { -webkit-text-security:disc; }
   #pos input:disabled { opacity:.55; }
+  #pos-man { display:flex; flex-direction:column; gap:inherit; }
+  /* API 연결 중: 거래소 포지션 카드 (바이낸스 포지션 칸처럼) + 그 아래 스탑·조건 주문 */
+  #pos-card { display:flex; flex-direction:column; gap:10px; font-variant-numeric:tabular-nums; padding:2px 0 4px; }
+  #pos-card em { display:block; font-style:normal; color:var(--dim); font-size:11px; margin-bottom:2px; }
+  #pos-card .ph { display:flex; align-items:center; gap:6px; font-size:15px; }
+  #pos-card .ph i { font-style:normal; font-weight:700; font-size:11px; width:18px; height:18px; line-height:18px; text-align:center; border-radius:3px; color:#fff; background:var(--up); }
+  #pos-card .ph i.s { background:var(--dn); }
+  #pos-card .ph span { font-size:11px; background:#2b3139; border-radius:3px; padding:1px 5px; }
+  #pos-card .pp { display:flex; justify-content:space-between; } #pos-card .pp b { font-size:19px; font-weight:700; }
+  #pos-card .pg { display:grid; grid-template-columns:1fr 1fr; gap:8px 10px; } #pos-card .pg b { font-weight:500; }
+  #pos-card .r { text-align:right; }
+  #pos-card .po { border-top:1px solid #2b3139; padding-top:9px; display:grid; grid-template-columns:1fr auto; gap:3px 8px; font-size:12.5px; }
+  #pos-card .po b { font-weight:600; } #pos-card .po span { text-align:right; } #pos-card .po em { margin:0; font-size:12px; }
+  #pos-card .none { color:var(--dim); text-align:center; padding:14px 0; }
   /* 당겨서 새로 고침 (휴대폰): 화면 전체가 손가락을 따라 내려오고, 위에 드러난 빈 곳에 새로 고침 표시 */
   #ptr { position:fixed; left:50%; top:0; width:18px; height:18px; margin-left:-9px; opacity:0; z-index:60; pointer-events:none; }
   #ptr svg { width:100%; height:100%; display:block; overflow:visible; }
@@ -220,6 +234,8 @@
     #pos .seg span { padding:9px 0; }
     #pos input { font-size:16px; min-height:44px; box-sizing:border-box; border-radius:8px; border-color:#2b3139; background:transparent; }
     #pos .b { padding:11px 0; font-size:15px; border-radius:8px; }
+    #pos-card .pg { grid-template-columns:repeat(4, auto); justify-content:space-between; } #pos-card .pg span:nth-child(odd) { text-align:left; }
+    #pos-card .pp b { font-size:22px; } #pos-card .po { font-size:13.5px; }
     #b-pos { padding-left:11px; padding-right:11px; }
   }
   @media (max-width: 360px) { .big { font-size:26px; } .s24 { font-size:9.5px; } }
@@ -260,7 +276,7 @@
     <span class="chip" id="b-ohlc">OHLC</span>
     <span class="chip" id="b-cloud">Cloud</span>
     <span class="chip" id="b-dia">Diamond</span>
-    <span class="chip" id="b-fc" title="예측 (다음 봉들의 예상 범위)">Fcst</span>
+    <span class="chip" id="b-fc" title="예측 (이 봉의 예상 범위)">Fcst</span>
     <span class="chip" id="b-dual" title="BTC·ETH 같이 보기">BE</span>
     <span class="chip vs" id="b-vs" title="과거 같은 흐름과 비교">PAST</span>
     <span class="chip" id="b-pos" title="내 포지션"><svg viewBox="0 0 14 10" width="14" height="10"><path d="M1 1h12M1 5h12M1 9h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg></span>
@@ -286,6 +302,7 @@
 <div id="pos">
   <span class="grip"></span>
   <div class="seg" id="pos-sym"><span data-v="BTCUSDT">BTC</span><span data-v="ETHUSDT">ETH</span></div>
+  <div id="pos-card" style="display:none"></div>
   <div class="row sw"><span class="lb">API</span><span class="st" id="api-st"></span><span class="b sm" id="api-btn">Connect</span></div>
   <div id="api-box">
     <input id="api-key" placeholder="API Key" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
@@ -293,6 +310,7 @@
     <div class="btns"><span class="b" id="api-del">Remove</span><span class="b ok" id="api-save">Save</span></div>
   </div>
   <div class="row sw"><span class="lb">Show</span><span class="tg" id="pos-on"><i></i></span></div>
+  <div id="pos-man">
   <div class="seg" id="pos-side"><span data-v="L">Long</span><span data-v="S">Short</span></div>
   <div class="row"><span class="lb">Entry</span><input id="pos-entry" inputmode="decimal" autocomplete="off"></div>
   <div class="row"><span class="lb">Size</span><input id="pos-qty" inputmode="decimal" autocomplete="off"></div>
@@ -300,6 +318,7 @@
   <div class="row"><span class="lb">Stop</span><input id="pos-stop" inputmode="decimal" autocomplete="off"></div>
   <div class="out"><span>PnL</span><span id="pos-pnl">–</span><span>Liq.</span><span id="pos-liq">–</span><span>Stop</span><span id="pos-sl">–</span></div>
   <div class="btns"><span class="b" id="pos-clear">Clear</span><span class="b ok" id="pos-apply">Apply</span></div>
+  </div>
 </div>
 <div id="pos-bg"></div>
 <div id="cyc">
@@ -346,7 +365,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-G";
+const BUILD = "1207-H";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -641,8 +660,8 @@ const FC_CL = [["white", 1 / 15, [10, 150, 1440], 1.0379, [0.307, 0.387, 0.306],
 const FC_NEED = { "15m": 29999, "1h": 8999, "4h": 5999 };               // 쓰는 닫힌 봉 수 (받아 둔 기록에서 진행 중 봉 하나를 뺀 길이. 데스크톱과 같게)
 const FC_L = [1, 2, 4, 8, 16, 32, 48, 96, 192, 288, 672, 1344];         // 모델·범위표가 있는 기간 (15분봉 개수)
 const FC_Z1 = [-0.711, -0.348, 0.353, 0.711];                           // 15분 뒤 범위(조건 없이): 10·25·75·90%. 15분보다 짧은 기간은 이걸 시간의 제곱근으로 줄여 씀 (1분·5분 자료로 확인)
-const FC_COL = { 1: ["#1b312e", "#1e483c"], "-1": ["#372029", "#562631"], 0: ["#272a31", "#363a43"] };   // 오름 쪽 / 내림 쪽 / 중립 → [꼬리 범위 색, 몸통 범위 색]. 배경에 아주 연하게 섞은 색
-const padR = pw => cfg.fcst ? (pw < 420 ? 40 : 56) : PAD_R;             // 마지막 캔들 오른쪽 여백: 예측을 켜면 예측 캔들이 들어갈 만큼 (좁은 화면 / 넓은 화면)
+const FC_COL = { 1: ["#1d4a3d", "#27997a"], "-1": ["#5a2630", "#c2405a"], 0: ["#353a44", "#6b7380"] };   // 오름 쪽 / 내림 쪽 / 중립 → [꼬리 범위 색(어둡게), 몸통 범위 색(밝게)]
+const padR = pw => PAD_R;                                               // 마지막 캔들 오른쪽 여백 (예측 띠는 이 여백 안, 가격 칸 바로 왼쪽에 들어감)
 // 예측 캔들 하나: closeT 에 끝날 (아직 없는) 봉의 [기울기, 10%, 25%, 75%, 90% 가격]. 낼 수 없으면 null
 //  15분 이상 봉: 마지막 15분봉 마감(te) 기준. 기간 사이는 범위표를 이어서 씀. 색은 그 시각이 속한 구간(15분~4시간)의 기울기
 //  15분보다 짧은 봉: 방금 닫힌 그 봉 기준으로 봉마다 새로. 방향 모델이 없어 범위만(회색)
@@ -1243,57 +1262,112 @@ function draw() {
   if (fade) drawFade();
 }
 // ================= 내 포지션 (진입가 · 수량 · 보유 USDT → 손익 · 청산가) =================
-const STOP = "#a78bfa", LIQ = "#ff8a3d", POS_FONT = FONT.replace("500 11px", "600 10px"), MMR = { BTCUSDT: 0.004, ETHUSDT: 0.005 };   // 유지증거금률: 바이낸스 첫 구간
-// ---- 바이낸스 API: 내 포지션 자동 표시 (읽기 전용 키) ----
-//  키는 이 브라우저 안(localStorage "bticker_api")에만 저장하고 바이낸스로만 보냄. 요청은 포지션 조회 한 가지 (15초마다, 화면이 보일 때만)
+const LIQ = "#ff8a3d", POS_FONT = FONT.replace("500 11px", "600 10px"), MMR = { BTCUSDT: 0.004, ETHUSDT: 0.005 };   // 유지증거금률: 바이낸스 첫 구간
+// ---- 바이낸스 API: 내 포지션·스탑 자동 표시 (읽기 전용 키) ----
+//  키는 이 브라우저 안(localStorage "bticker_api")에만 저장하고 바이낸스로만 보냄
+//  가져오는 것은 딱 두 가지: 포지션(한 번) + 포지션이 있는 코인의 스탑·조건 주문(코인당 한 번). 그 밖의 계정 정보는 안 가져옴
+//  계정 실시간 알림(웹소켓)이 붙어 있으면 포지션·주문이 바뀌는 순간에 다시 조회하고 평소엔 30초마다 확인만, 안 붙으면 5초마다 조회. 화면이 안 보이면 쉼
 //  키·권한·IP 문제로 거절되면 키를 다시 넣기 전까지 요청을 멈춤 (틀린 요청을 반복하지 않게)
-const api = { k: "", s: "", pos: null, st: "", next: 0, busy: false, off: 0, had: {} };
+const api = { k: "", s: "", pos: null, ord: {}, st: "", next: 0, busy: false, again: false, off: 0 };
 try { const a = JSON.parse(localStorage.getItem("bticker_api") || "null"); if (a && a.k && a.s) { api.k = a.k; api.s = a.s; } } catch (e) {}
-const API_ST = { ok: "Connected", key: "Key error", err: "Error", net: "Offline" };
-let apiPaint = () => {};
+const API_ST = { ok: "Connected", live: "Live", key: "Key error", err: "Error", net: "Offline" };
+const API_URL = "https://fapi.binance.com", us = { ws: null, at: 0, next: 0, ok: false, t: 0, hid: 0 };   // us = 계정 실시간 알림
+let apiPaint = () => {}, posTick = () => {};
 async function apiSign(secret, msg) {                     // HMAC-SHA256 → 16진수
   const enc = new TextEncoder(), key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return [...new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(msg)))].map(b => b.toString(16).padStart(2, "0")).join("");
 }
-function apiParse(list) {                                 // 포지션 목록 → { 코인: { side, entry, qty, usdt(증거금), liq } }
+function apiParse(list) {                                 // 포지션 목록 → { 코인: { side, entry, qty, usdt(증거금), liq, lev, iso } }
   const P = {};
   for (const it of list) {
     const amt = +it.positionAmt; if (!amt || !SYMS.includes(it.symbol)) continue;
-    const n = Math.abs(+it.notional || amt * +it.entryPrice), lev = +it.leverage;
+    const n = Math.abs(+it.notional || amt * +it.entryPrice), im = +it.positionInitialMargin || +it.initialMargin;
     if (P[it.symbol] && P[it.symbol].n >= n) continue;      // 양방향(헤지) 모드로 롱·숏이 다 있으면 큰 쪽만
+    const lev = +it.leverage || (im > 0 ? Math.round(n / im) : 0);
     const usdt = +it.initialMargin || +it.positionInitialMargin || +it.isolatedMargin || +it.isolatedWallet || (lev > 0 ? n / lev : 0);
-    P[it.symbol] = { side: amt > 0 ? "L" : "S", entry: +it.entryPrice, qty: Math.abs(amt), usdt, liq: +it.liquidationPrice || 0, n, api: true };
+    P[it.symbol] = { side: amt > 0 ? "L" : "S", entry: +it.entryPrice, qty: Math.abs(amt), usdt, liq: +it.liquidationPrice || 0, n, lev, iso: +it.isolatedWallet > 0 || +it.isolatedMargin > 0, api: true };
   }
   return P;
 }
+const ALGO = { STOP_MARKET: ["SL Market", "Stop Market"], TAKE_PROFIT_MARKET: ["TP Market", "Take Profit Market"], STOP: ["SL Limit", "Stop Limit"], TAKE_PROFIT: ["TP Limit", "Take Profit Limit"], TRAILING_STOP_MARKET: ["Trailing", "Trailing Stop"] };
+function apiOrders(list, sym, p) {                        // 스탑·조건 주문 목록 → [{ lb(차트 표), name(창), buy, qty, trig(발동가), mark(마크 가격 기준), ge(이상에서 발동) }]
+  const out = [];
+  for (const o of list) {
+    const lb = ALGO[o.orderType], trig = +o.triggerPrice; if (!lb || o.symbol !== sym || !(trig > 0)) continue;
+    if ((o.positionSide === "LONG" && p.side !== "L") || (o.positionSide === "SHORT" && p.side !== "S")) continue;   // 헤지 모드: 보여 주는 쪽 포지션의 주문만
+    const buy = o.side === "BUY";
+    out.push({ lb: lb[0], name: lb[1], buy, qty: o.closePosition ? p.qty : +o.quantity || p.qty, trig, mark: o.workingType === "MARK_PRICE", ge: !o.orderType.startsWith("TAKE_PROFIT") === buy });
+  }
+  return out.sort((a, b) => b.trig - a.trig).slice(0, 6);
+}
+async function apiGet(path, extra) {                      // 서명한 조회 한 번
+  const q = `${extra}recvWindow=10000&timestamp=${Date.now() + api.off}`, sig = await apiSign(api.s, q);
+  const r = await fetch(`${API_URL}${path}?${q}&signature=${sig}`, { headers: { "X-MBX-APIKEY": api.k } });
+  const h = +r.headers.get("x-mbx-used-weight-1m"); if (h > 0) wUsed = h;
+  if (r.status === 429 || r.status === 418) restUntil = Math.max(restUntil, Date.now() + Math.max((+r.headers.get("retry-after") || 0) * 1000, 60e3) + 5000);
+  return { r, j: await r.json().catch(() => null) };
+}
 async function apiPoll() {
   if (!api.k || api.busy || document.hidden || Date.now() < api.next || Date.now() < restUntil) return;
-  api.busy = true; const k0 = api.k; let st = api.st, wait = 15e3, pos = api.pos;
+  api.busy = true; api.again = false; const k0 = api.k; let st = api.st, wait = us.ok ? 30e3 : 5e3, pos = api.pos, ord = api.ord;
   try {
-    const q = `recvWindow=10000&timestamp=${Date.now() + api.off}`, sig = await apiSign(api.s, q);
-    const r = await fetch(`https://fapi.binance.com/fapi/v3/positionRisk?${q}&signature=${sig}`, { headers: { "X-MBX-APIKEY": api.k } });
-    const h = +r.headers.get("x-mbx-used-weight-1m"); if (h > 0) wUsed = h;
-    const j = await r.json().catch(() => null), code = j && j.code;
-    if (r.status === 429 || r.status === 418) { restUntil = Math.max(restUntil, Date.now() + Math.max((+r.headers.get("retry-after") || 0) * 1000, 60e3) + 5000); wait = 120e3; }
-    else if (r.ok && Array.isArray(j)) { pos = apiParse(j); st = "ok"; }
-    else if (code === -1021) { const t = await (await fetch("https://fapi.binance.com/fapi/v1/time")).json(); api.off = t.serverTime - Date.now(); wait = 2000; }   // 시계 차이 → 서버 시각에 맞춰 다시
-    else if (r.status === 401 || r.status === 403 || code === -2014 || code === -2015 || code === -1022) { st = "key"; pos = null; wait = Infinity; }
+    const { r, j } = await apiGet("/fapi/v3/positionRisk", ""), code = j && j.code;
+    if (r.status === 429 || r.status === 418) wait = 120e3;
+    else if (r.ok && Array.isArray(j)) {
+      pos = apiParse(j); st = "ok"; const o2 = {};
+      for (const sy of SYMS) if (pos[sy]) {                 // 포지션이 있는 코인만 스탑·조건 주문 조회 (없으면 요청 안 함). 실패하면 직전 값 유지
+        o2[sy] = ord[sy] || [];
+        try { const o = await apiGet("/fapi/v1/openAlgoOrders", `symbol=${sy}&`); if (o.r.ok && Array.isArray(o.j)) o2[sy] = apiOrders(o.j, sy, pos[sy]); } catch (e) {}
+      }
+      ord = o2;
+    }
+    else if (code === -1021) { const t = await (await fetch(API_URL + "/fapi/v1/time")).json(); api.off = t.serverTime - Date.now(); wait = 2000; }   // 시계 차이 → 서버 시각에 맞춰 다시
+    else if (r.status === 401 || r.status === 403 || code === -2014 || code === -2015 || code === -1022) { st = "key"; pos = null; ord = {}; wait = Infinity; }
     else { st = "err"; wait = 60e3; }
   } catch (e) { if (!pos) st = "net"; wait = 30e3; }
   api.busy = false;
   if (k0 !== api.k) return;                               // 도중에 키가 바뀌었으면 버림
-  if (pos && pos !== api.pos) for (const sy of SYMS) {    // 포지션이 닫히면 손으로 넣어 둔 스탑도 지움 (다음 포지션에 남지 않게)
-    if (!pos[sy] && api.had[sy] && cfg.pos && cfg.pos[sy] && cfg.pos[sy].stop) { cfg.pos = Object.assign({}, cfg.pos, { [sy]: Object.assign({}, cfg.pos[sy], { stop: 0 }) }); save(); }
-    api.had[sy] = !!pos[sy];
-  }
-  api.pos = pos; api.st = st; api.next = Date.now() + wait; dirty = true; apiPaint(); paintButtons();
+  api.pos = pos; api.ord = ord; api.st = st; api.next = api.again && wait < 60e3 ? 0 : Date.now() + wait; api.again = false; dirty = true; apiPaint(); paintButtons();
 }
+function apiNow() { if (api.busy) api.again = true; else { if (api.next !== Infinity) api.next = 0; apiPoll(); } }   // 지금 바로 다시 조회 (조회 중이면 끝나자마자 한 번 더)
+// 계정 실시간 알림: 포지션·주문이 바뀌면 바이낸스가 알려 줌 → 그때 바로 다시 조회 (알림 내용은 쓰지 않고 '바뀌었다'는 신호로만 씀)
+function usStop() { const w = us.ws; us.ws = null; us.ok = false; clearTimeout(us.t); if (w) try { w.close(); } catch (e) {} }
+async function usTick() {                                 // 1초마다 불림: 끊겨 있으면 다시 붙이고(30초에 한 번까지), 30분마다 연장
+  if (!api.k || api.st === "key" || document.hidden || Date.now() < restUntil) return;
+  const now = Date.now(), k0 = api.k, opt = m => ({ method: m, headers: { "X-MBX-APIKEY": k0 } });
+  if (us.ws) { if (now - us.at > 30 * 60e3) { us.at = now; fetch(API_URL + "/fapi/v1/listenKey", opt("PUT")).then(r => { if (!r.ok) usStop(); }).catch(() => {}); } return; }
+  if (now < us.next) return;
+  us.next = now + 30e3;
+  try {
+    const r = await fetch(API_URL + "/fapi/v1/listenKey", opt("POST")), j = await r.json().catch(() => null);
+    if (k0 !== api.k || us.ws) return;
+    if (!r.ok || !j || !j.listenKey) { us.next = r.status === 401 || r.status === 403 || (j && (j.code === -2014 || j.code === -2015)) ? Infinity : now + 300e3; return; }   // 안 되면 5초 조회로만
+    const ws = us.ws = new WebSocket("wss://fstream.binance.com/private/ws/" + j.listenKey); us.at = now;
+    ws.onopen = () => { if (us.ws === ws) { us.ok = true; apiNow(); apiPaint(); } };
+    ws.onmessage = e => {
+      if (us.ws !== ws) return;
+      if (String(e.data).includes("listenKeyExpired")) { usStop(); us.next = 0; apiPaint(); return; }
+      clearTimeout(us.t); us.t = setTimeout(apiNow, 150);
+    };
+    ws.onclose = ws.onerror = () => { if (us.ws === ws) { us.ws = null; us.ok = false; apiPaint(); } };
+  } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => {     // 다른 앱에 갔다 돌아오면: 바로 다시 조회, 오래 비웠으면 알림 연결도 새로
+  if (document.hidden) { us.hid = Date.now(); return; }
+  if (!api.k) return;
+  if (Date.now() - us.hid > 20e3) { usStop(); if (us.next !== Infinity) us.next = 0; }
+  apiNow();
+});
 const apiLive = () => !!(api.k && api.pos);                // API 로 받은 포지션을 쓰는 중
 function posOf(sym) {
   const m = cfg.pos && cfg.pos[sym];
-  if (apiLive()) { const a = api.pos[sym]; return a ? Object.assign({}, a, { stop: m && m.stop || 0, off: !!(m && m.off) }) : null; }   // 거래소 값 + 내가 넣은 스탑·표시 여부
+  if (apiLive()) { const a = api.pos[sym]; return a ? Object.assign({}, a, { off: !!(m && m.off) }) : null; }   // 거래소 값 + 표시 여부
   return m && m.entry > 0 && m.qty > 0 ? m : null;
 }
+function posStops(sym, p) {                               // 스탑·조건 주문 (API = 거래소 주문, 아니면 손으로 넣은 스탑 하나)
+  return p.api ? api.ord[sym] || [] : p.stop > 0 ? [{ lb: "SL", name: "Stop", buy: p.side === "S", qty: p.qty, trig: p.stop }] : [];
+}
+const stopPnl = (p, o) => (p.side === "S") === o.buy ? (o.trig - p.entry) * o.qty * (p.side === "S" ? -1 : 1) : null;   // 그 주문이 체결되면 손익 (포지션을 줄이는 주문만)
 function posPnl(p, now) { return (now - p.entry) * p.qty * (p.side === "S" ? -1 : 1); }
 function posLiq(sym, p) {                                 // 보유 USDT 가 다 깎여 유지증거금만 남는 가격 (API 포지션은 거래소가 준 청산가 그대로)
   if (p.api) return p.liq > 0 ? p.liq : null;
@@ -1304,30 +1378,31 @@ function posLiq(sym, p) {                                 // 보유 USDT 가 다
 const fmtU = v => (v >= 0 ? "+" : "−") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function drawPos(ch, y, top, bot, pw, W) {
   const p = posOf(ch.sym); if (!p || p.off) return;
-  const now = ch.candles[ch.candles.length - 1][4], pnl = posPnl(p, now), pc = pnl >= 0 ? UP : DN, sc = p.side === "S" ? DN : UP;
-  // 바이낸스처럼 왼쪽에 작은 표: 왼쪽에는 손익만 (바탕 = 벌면 초록·잃으면 빨강), 가격은 오른쪽 칸 (테두리 = 롱 초록·숏 빨강)
+  const now = ch.candles[ch.candles.length - 1][4], pnl = posPnl(p, now), sc = p.side === "S" ? DN : UP, cu = v => v >= 0 ? UP : DN, q3 = v => (+v).toFixed(3);
+  // 바이낸스처럼: 왼쪽에 이어 붙인 작은 표 (채운 칸 = 흰 글자, 빈 칸 = 테두리 색 글자), 가격은 오른쪽 가격 칸에 테두리로
+  //  포지션 = [PnL 손익][수량] + 점선 (롱 초록·숏 빨강)   스탑 = [SL Market 수량][PnL 손익] + 점선 (매수 초록·매도 빨강)   청산 = [Liq. 가격] 주황 + 실선
   ctx.font = POS_FONT;
   // 상자 폭은 숫자를 전부 '가장 넓은 숫자'로 바꿔서 잼 → 값이 바뀌어도(1 ↔ 8 등) 자릿수가 같으면 상자가 안 움직임
   if (!drawPos.wide) drawPos.wide = "0123456789".split("").reduce((m, d) => ctx.measureText(d).width > ctx.measureText(m).width ? d : m, "0");
   const wide = drawPos.wide;
-  const tags = (yy, list) => { let x = 3.5; for (const [t, c, fill] of list) { const w = Math.ceil(ctx.measureText(t.replace(/\d/g, wide)).width) + 9; rrect(x, yy - 7, x + w, yy + 7, 2, fill ? c : BGC, c); text(t, x + 4.5, yy + 0.5, fill ? (c === LIQ || c === STOP ? "#181a20" : "#fff") : c === LIQ || c === STOP ? c : FG); x += w + 2; } };
-  const tagR = (yy, t, c, fill) => { rect(pw + 1, yy - 8, W, yy + 8, BGC); rrect(pw + 2.5, yy - 7, W - 1.5, yy + 7, 2, fill ? c : BGC, c); text(t, pw + 6.5, yy + 0.5, fill ? "#181a20" : FG); };   // 가격은 오른쪽 가격 칸에
+  const tags = (yy, list) => { let x = 3.5; for (const [t, c, fill, tc] of list) { const w = Math.ceil(ctx.measureText(t.replace(/\d/g, wide)).width) + 10; rrect(x, yy - 7, x + w, yy + 7, 2, fill ? c : BGC, c); text(t, x + 5, yy + 0.5, fill ? "#fff" : tc || c); x += w - 1; } };
+  const tagR = (yy, t, c) => { rect(pw + 1, yy - 8, W, yy + 8, BGC); rrect(pw + 2.5, yy - 7, W - 1.5, yy + 7, 2, BGC, c); text(t, pw + 6.5, yy + 0.5, c); };
   const dash = (yy, c) => { ctx.globalAlpha = .75; line(0, yy, pw, yy, c, [3, 3]); ctx.globalAlpha = 1; };
   const ey = Math.round(y(p.entry)), cy = Math.min(Math.max(ey, top + 8), bot - 8);   // 화면 밖이면 선 없이 가장자리에 표만
-  const liq = posLiq(ch.sym, p);
-  if (liq) {
-    const ly = Math.round(y(liq));
-    if (ly >= top && ly <= bot) {                           // 진입가와 붙어 있으면 표만 비켜서 (선은 제자리)
-      const ty = Math.abs(ly - cy) < 16 ? cy + (liq < p.entry ? 16 : -16) : ly;
-      dash(ly, LIQ); tags(ty, [["Liq.", LIQ, false]]); tagR(ty, fmt(liq), LIQ, true);
-    }
+  const its = [], liq = posLiq(ch.sym, p);
+  if (liq) { const ly = Math.round(y(liq)); if (ly >= top && ly <= bot) its.push({ ly, line: () => { ctx.globalAlpha = .8; line(0, ly, pw, ly, LIQ); ctx.globalAlpha = 1; }, tag: ty => tags(ty, [["Liq. " + fmt(liq), LIQ, true]]) }); }
+  for (const o of posStops(ch.sym, p)) {
+    const ly = Math.round(y(o.trig)); if (ly < top || ly > bot) continue;
+    const c = o.buy ? UP : DN, sp = stopPnl(p, o), list = [[o.lb + " " + q3(o.qty), c, false]]; if (sp != null) list.push(["PnL " + fmtU(sp), c, false, cu(sp)]);
+    its.push({ ly, line: () => dash(ly, c), tag: ty => { tags(ty, list); tagR(ty, fmt(o.trig), c); } });
   }
-  if (p.stop > 0) {                                         // 스탑 선: 왼쪽 Stop, 가격은 오른쪽 칸
-    const sy = Math.round(y(p.stop));
-    if (sy >= top && sy <= bot) { const ty = Math.abs(sy - cy) < 16 ? cy + (p.stop < p.entry ? 16 : -16) : sy; dash(sy, STOP); tags(ty, [["Stop", STOP, false]]); tagR(ty, fmt(p.stop), STOP, true); }
-  }
+  // 표끼리 겹치면 표만 비켜서 (선은 제자리): 포지션 표가 기준, 위쪽 것은 위로·아래쪽 것은 아래로 차례로
+  let lim = cy - 16; for (const a of its.filter(a => a.ly < cy).sort((a, b) => b.ly - a.ly)) { a.ty = Math.min(a.ly, lim); lim = a.ty - 16; }
+  lim = cy + 16; for (const a of its.filter(a => a.ly >= cy).sort((a, b) => a.ly - b.ly)) { a.ty = Math.max(a.ly, lim); lim = a.ty + 16; }
+  for (const a of its) a.line();
   if (ey >= top && ey <= bot) dash(ey, sc);
-  tags(cy, [[String(+p.qty), sc, false], [fmtU(pnl), pc, true]]); tagR(cy, fmt(p.entry), sc, false);
+  for (const a of its) a.tag(a.ty);
+  tags(cy, [["PnL " + fmtU(pnl), cu(pnl), true], [(p.side === "S" ? "−" : "") + q3(p.qty), sc, false]]); tagR(cy, fmt(p.entry), sc);
   ctx.font = FONT;
 }
 function drawChart(ch, W, H, which) {                   // which: main = 위 차트, cmp = 아래 칸 (같이 보기)
@@ -1349,35 +1424,21 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   const right = 70, top = 8, pw = W - right, bot = H - 20 - lower - volH - stripH, vBot = H - 20 - lower;
   const rng = vis.length ? vis : ch.candles.slice(-1);
   let hi = -Infinity, lo = Infinity; for (const k of rng) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
+  // 예측 띠: 지금 진행 중인 이 차트의 봉이 끝날 때의 가능 범위 [기울기, 10, 25, 75, 90%]. 띠가 차트 밖으로 나가면 세로 범위를 넓혀 위·아래 끝이 다 보이게
+  let fcS = null;
+  if (cfg.fcst && ch.fc && ch.fc[1] && ch.fc[1][0] && ch.offset - fo <= 0 && vis.length > 1 && Date.now() - ch.fc[0] < 2.1e6) {
+    const lk = vis[vis.length - 1]; fcS = fcGhost(ch.fc[1], ch.fc[0] + 900000, ms, lk[0], vis[vis.length - 2][4], lk[0] + ms);
+    if (fcS) { hi = Math.max(hi, fcS[4]); lo = Math.min(lo, fcS[1]); }
+  }
   [lo, hi] = yPad(lo, hi, bot - top); [lo, hi] = yScaled(lo, hi, which);
   if (ymap[which]) ymap[which].h = bot - top;
   const span = (hi - lo) || 1, y = p => bot - yFrac(p, lo, hi) * (bot - top);
   const step = (pw - padR(pw)) / cfg.view, body = Math.max(1, step * 0.6), slot0 = view - emptyR - vis.length, dx = -fo * step;
   if (which === "main") map = { lo, span, top, bot, pw, step, slot0, vis, t0, view, dx };
-  // 예측 면: 기준 시각(15분 미만 봉 = 방금 닫힌 봉 / 그 이상 = 마지막 15분봉 마감)의 한 점에서 시작해 오른쪽 빈 자리까지 퍼지는 아주 연한 면
-  //  조금 진한 안쪽 = 몸통(절반이 들어온 범위 25~75%), 더 연한 바깥 = 꼬리(10~90%). 이 차트의 봉 단위 시간 그대로
-  //  맨 아래층에 깔아서 기준선·캔들·글자가 그 위에 옴
-  //  초록빛 = 오르는 쪽으로 기움 / 붉은빛 = 내리는 쪽 / 회색 = 어느 쪽도 아님(또는 방향을 내지 않는 기간)
-  if (cfg.fcst && ch.fc && ch.fc[1] && ch.fc[1][0] && ch.offset - fo <= 0 && vis.length > 1 && Date.now() - ch.fc[0] < 2.1e6) {
-    const res = ch.fc[1], te = ch.fc[0] + 900000, lk = vis[vis.length - 1], pc = vis[vis.length - 2][4], sub = ms < 900000;
-    const x0 = (vis.length - 1 + slot0) * step + step / 2, xb = pw - 3 - dx;   // x0 = 진행 중인 봉의 가운데 (= 그 봉이 끝나는 시각 자리)
-    const xs = Math.round(x0 + Math.max(-1, ((sub ? lk[0] : te) - lk[0]) / ms - 1) * step), ya = y(sub ? pc : res[0][1][0]), P = [[xs, 0, ya, ya, ya, ya]];
-    for (let x = xs + 1; x <= xb; x++) {                  // 화면 점 하나씩 이어서 계산 → 꺾이는 데 없이 매끈하게
-      const g = fcGhost(res, te, ms, lk[0], pc, lk[0] + ((x - x0) / step + 1) * ms); if (!g) break;
-      P.push([x, g[0], y(g[4]), y(g[3]), y(g[2]), y(g[1])]);
-    }
-    ctx.save(); ctx.beginPath(); ctx.rect(0, top, pw, bot - top); ctx.clip(); ctx.translate(dx, 0);   // 차트 칸을 넘는 부분은 자름
-    for (const [a, b, ci] of [[2, 5, 0], [3, 4, 1]])      // 꼬리 면 → 몸통 면. 색(기울기)이 같은 구간끼리 한 덩어리로 칠함
-      for (let i = 0; i < P.length - 1;) {
-        let k = i + 1; while (k < P.length - 1 && P[k + 1][1] === P[i + 1][1]) k++;
-        ctx.fillStyle = FC_COL[P[i + 1][1]][ci]; ctx.beginPath(); ctx.moveTo(P[i][0], P[i][a]);
-        for (let q = i + 1; q <= k; q++) ctx.lineTo(P[q][0], P[q][a]);
-        for (let q = k; q >= i; q--) ctx.lineTo(P[q][0], P[q][b]);
-        ctx.fill(); i = k;
-      }
-    ctx.restore();
-  }
   for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = yAt(fr, lo, hi); line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
+  // 예측 띠: 가격 칸 바로 왼쪽에 붙인 아주 얇은 세로 띠. 어두운 바깥 = 꼬리(10~90%), 밝은 안쪽 = 몸통(절반이 들어오는 25~75%)
+  //  초록빛 = 오르는 쪽으로 기움 / 붉은빛 = 내리는 쪽 / 회색 = 어느 쪽도 아님(또는 방향을 내지 않는 기간)
+  if (fcS) { const cl = v => Math.min(Math.max(y(v), top), bot), [co, ci] = FC_COL[fcS[0]]; rect(pw - 6, cl(fcS[4]), pw - 1, cl(fcS[1]), co); rect(pw - 6, cl(fcS[3]), pw - 1, cl(fcS[2]), ci); }
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
   const vs = vSlots(t0, view, ms, pw);
   for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, H - 16, GRID); }
@@ -1696,7 +1757,7 @@ function drawCompare() {
   const sigOn = !!cfg.dia, base = H2 - 20;               // 고점·저점 막대: 위 차트와 같은 자리(캔들 아래 띠)에
   const { pw, step, t0, dx } = map, view = map.view, top = 8, bot = base - (sigOn ? 18 : 0), key = sym + "|" + iv, st = cmpStore(key);
   const times = [], cs = [];
-  const extra = cfg.fcst ? Math.max(0, Math.floor((padR(pw) - 4) / step)) : 0;   // 예측 캔들 자리(오른쪽 여백)까지 과거 봉을 이어서 그림
+  const extra = 0;
   for (let i = 0; i < view + extra; i++) { const T = B + (t0 + i * ms - A); times.push(T); cs.push(findCandle(st, T, ms)); }
   const showDia = cfg.dia && !!DIA_RULES[iv];
   if (!cmp.fetching && Date.now() >= cmp.retryAt) {
@@ -2037,9 +2098,10 @@ function setCompare(on) {
   paintButtons(); resize();
 }
 document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
-{ // 내 포지션 입력 창
+{ // 내 포지션 창: API 연결 중 = 거래소 포지션·스탑 카드 (보기만), 아니면 손으로 입력
   const el = document.getElementById("pos"), $ = id => document.getElementById(id), ins = ["entry", "qty", "usdt", "stop"].map(k => $("pos-" + k));
-  let sym = "BTCUSDT", side = "L", off = false;
+  const man = $("pos-man"), card = $("pos-card");
+  let sym = "BTCUSDT", side = "L", off = false, shown = null;
   const num = i => parseFloat(i.value.replace(/,/g, ""));
   const read = () => ({ side, entry: num(ins[0]), qty: num(ins[1]), usdt: num(ins[2]) || 0, stop: num(ins[3]) || 0, off });
   const paint = () => {
@@ -2047,33 +2109,50 @@ document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
     for (const b of $("pos-side").children) b.classList.toggle("on", b.dataset.v === side);
     $("pos-on").classList.toggle("on", !off);
     const p = read(), ok = p.entry > 0 && p.qty > 0, now = +latest[sym], pe = $("pos-pnl");
-    const pnl = ok && now ? posPnl(p, now) : null, liq = ok ? posLiq(sym, apiLive() && posOf(sym) || p) : null;
+    const pnl = ok && now ? posPnl(p, now) : null, liq = ok ? posLiq(sym, p) : null;
     pe.textContent = pnl == null ? "–" : fmtU(pnl) + (p.usdt > 0 ? ` (${fmtU(pnl / p.usdt * 100)}%)` : ""); pe.style.color = pnl == null ? "" : pnl >= 0 ? UP : DN;
     $("pos-liq").textContent = liq ? fmt(liq) : "–";
     const se = $("pos-sl"), sp = ok && p.stop > 0 ? posPnl(p, p.stop) : null;                 // 스탑에 닿았을 때의 손익
     se.textContent = sp == null ? "–" : fmtU(sp); se.style.color = sp == null ? "" : sp >= 0 ? UP : DN;
   };
+  const cardPaint = () => {                               // 거래소 포지션 카드 + 스탑·조건 주문 (값은 전부 숫자·정해 둔 글자만 넣음)
+    const live = apiLive(); man.style.display = live ? "none" : ""; card.style.display = live ? "" : "none"; if (!live) return;
+    const p = posOf(sym); let h = '<div class="none">No position</div>';
+    if (p) {
+      const pnl = posPnl(p, +latest[sym] || p.entry), base = sym.replace("USDT", ""), cl = v => v >= 0 ? "up" : "dn", q3 = v => (+v).toFixed(3), liq = posLiq(sym, p), S = p.side === "S";
+      h = `<div class="ph"><i class="${S ? "s" : "l"}">${S ? "S" : "L"}</i><b>${sym}</b><span>Perp</span><span>${p.iso ? "Isolated" : "Cross"}${p.lev ? " " + p.lev + "X" : ""}</span></div>`
+        + `<div class="pp"><span><em>PNL (USDT)</em><b class="${cl(pnl)}">${fmtU(pnl)}</b></span><span class="r"><em>ROI</em><b class="${cl(pnl)}">${p.usdt > 0 ? fmtU(pnl / p.usdt * 100) + "%" : "–"}</b></span></div>`
+        + `<div class="pg"><span><em>Size (${base})</em><b>${q3(p.qty)}</b></span><span class="r"><em>Margin (USDT)</em><b>${fmt(p.usdt)}</b></span><span><em>Entry Price</em><b>${fmt(p.entry)}</b></span><span class="r"><em>Liq.Price</em><b>${liq ? fmt(liq) : "–"}</b></span></div>`;
+      for (const o of posStops(sym, p)) {
+        const sp = stopPnl(p, o);
+        h += `<div class="po"><b class="${o.buy ? "up" : "dn"}">${o.name} / ${o.buy ? "Buy" : "Sell"}</b><span>${o.mark ? "Mark" : "Last"} Price ${o.ge ? "≥" : "≤"} ${fmt(o.trig)}</span><em>Amount (${base}) ${q3(o.qty)}</em><span class="${sp == null ? "" : cl(sp)}">${sp == null ? "" : "PnL " + fmtU(sp)}</span></div>`;
+      }
+    }
+    if (h !== card._h) card.innerHTML = card._h = h;
+  };
   const fill = () => {
-    const live = apiLive(), m = (cfg.pos || {})[sym] || {}, p = live ? posOf(sym) || { off: !!m.off } : m;   // API 연결 중: 거래소 값을 보여 주고 스탑·표시만 고칠 수 있음
-    side = p.side || "L"; off = !!p.off; ins[0].value = p.entry || ""; ins[1].value = p.qty || ""; ins[2].value = p.usdt ? (live ? +p.usdt.toFixed(2) : p.usdt) : ""; ins[3].value = p.stop || "";
-    for (const i of ins) i.classList.remove("bad"); for (let q = 0; q < 3; q++) ins[q].disabled = live; paint();
+    const live = shown = apiLive(), m = (cfg.pos || {})[sym] || {};
+    off = !!m.off;
+    if (!live) { side = m.side || "L"; ins[0].value = m.entry || ""; ins[1].value = m.qty || ""; ins[2].value = m.usdt || ""; ins[3].value = m.stop || ""; for (const i of ins) i.classList.remove("bad"); }
+    paint(); cardPaint();
   };
   const box = $("api-box"), ak = $("api-key"), as = $("api-sec");
   apiPaint = () => {
-    const se = $("api-st"); se.textContent = api.k ? API_ST[api.st] || "…" : ""; se.style.color = api.st === "ok" ? UP : api.st === "key" || api.st === "err" ? DN : "";
+    const se = $("api-st"); se.textContent = api.k ? API_ST[api.st === "ok" && us.ok ? "live" : api.st] || "…" : ""; se.style.color = api.st === "ok" ? UP : api.st === "key" || api.st === "err" ? DN : "";
     $("api-btn").textContent = api.k ? "Edit" : "Connect";
-    if (el.classList.contains("on") && document.activeElement !== ins[3]) fill();
+    if (el.classList.contains("on")) { if (apiLive() !== shown) fill(); else cardPaint(); }
   };
+  posTick = () => { if (el.classList.contains("on") && apiLive()) cardPaint(); };   // 열려 있는 동안 손익을 1초마다 새로
   const apiBox = on => { box.classList.toggle("on", on); ak.value = as.value = ""; ak.classList.remove("bad"); as.classList.remove("bad"); ak.placeholder = api.k ? "API Key  ····" + api.k.slice(-4) : "API Key"; if (!on) { ak.blur(); as.blur(); } };
   $("api-btn").onclick = () => apiBox(!box.classList.contains("on"));
   $("api-save").onclick = () => {                         // 키는 이 브라우저에만 저장
     const k = ak.value.trim(), sc = as.value.trim(); ak.classList.toggle("bad", !k); as.classList.toggle("bad", !sc); if (!k || !sc) return;
-    Object.assign(api, { k, s: sc, pos: null, st: "", next: 0, had: {}, off: 0 });
+    usStop(); us.next = 0; Object.assign(api, { k, s: sc, pos: null, ord: {}, st: "", next: 0, off: 0 });
     try { localStorage.setItem("bticker_api", JSON.stringify({ k, s: sc })); } catch (e) {}
     apiBox(false); apiPaint(); apiPoll();
   };
   $("api-del").onclick = () => {
-    Object.assign(api, { k: "", s: "", pos: null, st: "", next: 0, had: {} });
+    usStop(); us.next = 0; Object.assign(api, { k: "", s: "", pos: null, ord: {}, st: "", next: 0 });
     try { localStorage.removeItem("bticker_api"); } catch (e) {}
     apiBox(false); apiPaint(); paintButtons(); dirty = true;
   };
@@ -2083,21 +2162,19 @@ document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
   $("pos-sym").onclick = e => { const v = e.target.dataset.v; if (v && v !== sym) { sym = v; fill(); } };
   $("pos-on").onclick = () => {                           // 켜고 끄기는 누르는 즉시 차트에 반영 (입력 값은 그대로 둠)
     off = !off; paint();
-    if (posOf(sym)) { cfg.pos = Object.assign({}, cfg.pos, { [sym]: Object.assign({}, (cfg.pos || {})[sym], { off }) }); save(); paintButtons(); dirty = true; }
+    if (posOf(sym) || apiLive()) { cfg.pos = Object.assign({}, cfg.pos, { [sym]: Object.assign({}, (cfg.pos || {})[sym], { off }) }); save(); paintButtons(); dirty = true; }
   };
-  $("pos-side").onclick = e => { const v = e.target.dataset.v; if (v && !apiLive()) { side = v; paint(); } };
+  $("pos-side").onclick = e => { const v = e.target.dataset.v; if (v) { side = v; paint(); } };
   for (const i of ins) i.oninput = () => { i.classList.remove("bad"); paint(); };
   const apply = () => {
-    if (apiLive()) {                                      // API 연결 중: 스탑·표시 여부만 저장 (나머지는 거래소 값)
-      cfg.pos = Object.assign({}, cfg.pos, { [sym]: Object.assign({}, (cfg.pos || {})[sym], { stop: num(ins[3]) || 0, off }) }); save(); close(); paintButtons(); dirty = true; return;
-    }
+    if (apiLive()) return;
     const p = read(); ins[0].classList.toggle("bad", !(p.entry > 0)); ins[1].classList.toggle("bad", !(p.qty > 0));
     if (!(p.entry > 0 && p.qty > 0)) return;
     cfg.pos = Object.assign({}, cfg.pos, { [sym]: p }); save(); close(); paintButtons();
   };
   $("pos-apply").onclick = apply;
   $("pos-clear").onclick = () => {
-    if (apiLive()) { ins[3].value = ""; apply(); return; }   // API 연결 중: 스탑만 지움
+    if (apiLive()) return;
     const o = Object.assign({}, cfg.pos); delete o[sym]; cfg.pos = o; save(); close(); paintButtons();
   };
   el.addEventListener("keydown", e => { if (e.key === "Enter") apply(); else if (e.key === "Escape") close(); });
@@ -2176,7 +2253,7 @@ function frame() {
   }
   const d = new Date();
   if (d.getSeconds() !== lastSec) {                       // 1초마다: 시계 · 남은 시간 · 새 봉
-    lastSec = d.getSeconds(); dirty = true; moveSliders(); apiPoll();
+    lastSec = d.getSeconds(); dirty = true; moveSliders(); apiPoll(); usTick(); posTick();
     const cv_ = [d.getHours(), d.getMinutes(), d.getSeconds(), d.getMonth() + 1, d.getDate()];   // 시 · 분 · 초 · 월 · 일: 바뀐 칸만 다시 쓰고 반짝임
     clockParts.forEach((el, k) => { const v = pad(cv_[k]); if (el.textContent !== v) { const first = !el.textContent; el.textContent = v; if (!first) { el.classList.remove("fl"); void el.offsetWidth; el.classList.add("fl"); } } });
     for (const s of SYMS) if (latest[s] != null) charts[s].updateLive(+latest[s]);
