@@ -213,6 +213,7 @@
     .ed .btns { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:6px; }
     .ed .b { padding:11px 0; text-align:center; font-size:15px; border-radius:8px; }
     .ed.on + .edbg { display:block; position:fixed; inset:0; z-index:40; }
+    body.edfull > .stat, body.edfull > .head { display:none; }   /* 날짜 창이 열려 있는 동안: 탭만 남기고 위쪽을 접어 두 차트를 크게 */
     #pos { left:0; right:0; bottom:0; top:auto !important; width:auto; border:0; border-radius:16px 16px 0 0; padding:8px 16px calc(env(safe-area-inset-bottom, 0px) + 16px); font-size:14px; gap:9px; }
     #pos.on { animation:edup .15s ease; }
     #pos .grip { display:block; width:44px; height:4px; border-radius:2px; background:#474d57; margin:0 auto 4px; }
@@ -345,7 +346,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-F";
+const BUILD = "1207-G";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2020,6 +2021,7 @@ const toField = v => v;                                   // (날짜 칸은 휴�
 const ced = document.getElementById("ced"), cedA = document.getElementById("ced-a"), cedB = document.getElementById("ced-b"), cedHint = document.getElementById("ced-hint");
 const PHONE = matchMedia("(max-width: 640px), (pointer: coarse)");
 function fitEditor(on) {                                  // 휴대폰: 날짜 창이 열려 있는 동안 차트를 그 위로 줄여서 다 보이게
+  document.body.classList.toggle("edfull", on && PHONE.matches);
   wrapEl.style.marginBottom = on && PHONE.matches ? ced.offsetHeight + "px" : "";
   wrapEl.style.minHeight = on && PHONE.matches ? "0" : "";
   resize();
