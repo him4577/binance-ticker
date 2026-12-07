@@ -377,7 +377,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1208-A";
+const BUILD = "1208-B";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2291,14 +2291,33 @@ for (const el of [cedA, cedB]) {                          // 칸 위에서 휠 �
 }
 let cedBackup = null;
 // Match: 지금 화면에 보이는 흐름과 가장 닮은 과거 구간을 찾아 날짜를 맞춤. 이미 받아 둔 봉(구름대용)에서만 찾음 → 새로 받는 것 없음
-//   · 화면 구간이 16봉 이상 되는 가장 큰 봉(4h→1m)으로 비교: 큰 봉일수록 더 먼 과거까지 볼 수 있음 (4h 약 2.7년 · 1h 1년 · 15m 10달 · 5m 2달 · 1m 3일)
+//   · 화면 구간이 12봉 이상 되는 가장 큰 봉(4h→1m)으로 비교: 큰 봉일수록 더 먼 과거까지 볼 수 있음 (15m 10달 · 5m 2달 · 1m 3일)
+//   · 1h·4h 로 비교할 때(화면에 12시간 이상 보일 때)는 2019년부터의 봉을 처음 한 번만 조금씩 받아 기기에 저장해 두고 전체 과거에서 찾음
 //   · 닮음 = 종가(로그) 모양의 상관 − 움직임 크기 차이. 지금 구간과 겹치는 최근 구간은 뺌
-function pastMatch() {
-  const ch = cur(), src = ch.cloud, dst = (cfg.cmpOther ? other() : ch).cloud; if (!map || !src || !dst || !src.hist || !dst.hist) return null;
+const DEEP_T0 = Date.UTC(2019, 8, 8), deep = {};
+function matchTf() {
+  if (!map) return null;
+  const ch = cur(), ms = INTERVALS[cfg.interval], D = Math.min(map.t0 + map.view * ms, ch.candles[ch.candles.length - 1][0] + ms) - map.t0;
+  for (const k of ["4h", "1h", "15m", "5m", "1m"]) if (D / BASE_MS[k] >= 12) return k;
+  return "1m";
+}
+async function deepLoad(sym, tf, onp) {                    // 1000봉 구간 4개씩 차례로 (받은 구간은 기기에 저장 → 다음부터는 새 봉만)
+  const key = sym + "|" + tf; if (deep[key] && Date.now() - deep[key][0] < 3600e3) return deep[key][1];
+  const size = 1000 * BASE_MS[tf], now = Date.now(), wins = [], out = [];
+  for (let w = DEEP_T0 - DEEP_T0 % size; w <= now; w += size) wins.push(w);
+  for (let i = 0; i < wins.length; i += 4) {
+    for (const r of await fetchRange(sym, tf, wins[i], Math.min(now, wins[Math.min(i + 3, wins.length - 1)] + size - 1))) out.push(r);
+    onp(Math.min(1, (i + 4) / wins.length));
+  }
+  deep[key] = [now, out]; return out;
+}
+function pastMatch(deepRows) {
+  const ch = cur(), src = ch.cloud, dst = (cfg.cmpOther ? other() : ch).cloud, tf = matchTf(); if (!tf || !src || !dst || !src.hist || !dst.hist) return null;
   const ms = INTERVALS[cfg.interval], t0 = map.t0, end = Math.min(t0 + map.view * ms, ch.candles[ch.candles.length - 1][0] + ms), D = end - t0;
-  let tf = "1m"; for (const k of ["4h", "1h", "15m", "5m", "1m"]) if (D / BASE_MS[k] >= 16) { tf = k; break; }
   const bm = BASE_MS[tf], rows = m => [...m.values()].sort((a, b) => a[0] - b[0]);
-  const now = rows(src.hist[tf]).filter(r => r[0] >= t0 && r[0] + bm <= end), pool = rows(dst.hist[tf]);
+  const now = rows(src.hist[tf]).filter(r => r[0] >= t0 && r[0] + bm <= end);
+  let pool = rows(dst.hist[tf]);
+  if (deepRows && deepRows.length) { const f = pool.length ? pool[0][0] : Infinity; pool = deepRows.filter(r => r[0] < f).concat(pool); }
   const st = Math.max(1, Math.ceil(now.length / 128)), pick = (a, j, L) => { const o = []; for (let q = j - (L - 1) * st; q <= j; q += st) o.push(Math.log(a[q][4])); return o; };
   const L = Math.floor((now.length - 1) / st) + 1; if (L < 8) return null;
   const norm = x => { let m = 0, v = 0; for (const a of x) m += a; m /= x.length; for (const a of x) v += (a - m) * (a - m); const sd = Math.sqrt(v / x.length) || 1e-12; return [x.map(a => (a - m) / sd), sd]; };
@@ -2316,8 +2335,16 @@ function pastMatch() {
 }
 const cedMatch = document.getElementById("ced-match"), cedReset = document.getElementById("ced-reset");
 const cedPaint = () => cedReset.classList.toggle("dis", !cfg.cmpPrev);
-cedMatch.onclick = () => {
-  const r = pastMatch(); if (!r) { cedMatch.classList.add("dis"); setTimeout(() => cedMatch.classList.remove("dis"), 500); return; }
+cedMatch.onclick = async () => {
+  if (cedMatch.busy) return;
+  const tf = matchTf(); let pool = null;
+  if (tf === "1h" || tf === "4h") {                         // 먼 과거 봉 준비 (버튼에 진행률만 표시). 못 받으면 저장해 둔 범위에서만 찾음
+    cedMatch.busy = true;
+    try { pool = await deepLoad((cfg.cmpOther ? other() : cur()).sym, tf, f => { cedMatch.textContent = Math.min(99, Math.round(f * 100)) + "%"; }); } catch (e) {}
+    cedMatch.busy = false; cedMatch.textContent = "Match";
+    if (!ced.classList.contains("on")) return;              // 받는 동안 창을 닫았으면 날짜는 건드리지 않음
+  }
+  const r = pastMatch(pool); if (!r) { cedMatch.classList.add("dis"); setTimeout(() => cedMatch.classList.remove("dis"), 500); return; }
   if (!cfg.cmpPrev) cfg.cmpPrev = [cfg.cmpA, cfg.cmpB];        // 처음 추천 받기 전의 내 날짜를 기억 → Reset 으로 되돌림
   cedA.value = toField(fmtLocal(r[0])); cedB.value = toField(fmtLocal(r[1])); liveApply(); cedPaint();
 };
