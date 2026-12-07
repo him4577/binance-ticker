@@ -333,7 +333,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-n";
+const BUILD = "1207-p";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -526,7 +526,10 @@ connectSpot();
 // ================= 구름대 공식 (데스크톱 앱과 같음) =================
 // MIX3 (2026-12-04): 가운데 선 = 지수평균 3개(짧은·중간·긴 봉 수)를 섞은 값, 폭 = k × ATR50
 //   ["MIX3", [짧은, 중간, 긴], 폭 계수 k, [섞는 비율 3개]] — wedom 캡처 수천 점 + 11-30·12-04 화면 값으로 맞춤 (BTC·ETH 같은 공식)
-const STRIP_IN = "#667080";                              // 정렬 띠: 가격이 구름대 안에 있는 칸
+// 꺾임 신호: 구름대 가운데 선이 크게 꺾이고(N봉 기울기 변화가 반폭의 TH 배 이상) 최근 M봉 안에 같은 방향 다이아가 있을 때 캔들 아래에 막대 하나
+//   초록 = 위로 꺾임 + 아래쪽(연두·파랑) 다이아, 빨강 = 아래로 꺾임 + 위쪽(분홍) 다이아. 진행 중 봉에서도 판단 → 조건이 풀리면 사라짐
+const SIG = { N: 5, M: 10, TH: 0.6 };
+const SIG_CLOUD = { "1m": "white", "3m": "green", "5m": "green", "15m": "orange", "1h": "teal", "2h": "teal" };   // 그 밖(4시간 이상)은 4시간 구름대
 const CLOUD_SPECS = [
   ["white",  "1m",  ["MIX3", [10, 150, 1440], 1.0379, [0.307, 0.387, 0.306]], null, ["#eeeeee", "#a6a6a6"]],
   ["green",  "5m",  ["MIX3", [20, 150, 1440], 0.9907, [0.350, 0.323, 0.327]], null, ["#00e070", "#00a050"]],
@@ -1020,8 +1023,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   const single = which === "main" && !cfg.dual && !cfg.compare, ind = single && IS_PHONE.matches;
   const volBar = ind ? Math.max(28, Math.min(52, Math.round(H * 0.085))) : 0, indH = Math.round(volBar * 2 / 3), lower = ind ? 2 * (16 + indH) + 8 : 0;
   const volH = !single ? 0 : ind ? volBar + 20 : Math.max(44, Math.min(90, Math.round(H * 0.17)));
-  // 구름대 정렬 띠 (구름대를 켰을 때): 캔들 아래 5줄 = 1분·5분·15분·1시간·4시간 구름대. 칸 색 = 그 봉 종가가 구름대 위(초록) · 안(회색) · 아래(빨강)
-  const stripH = cfg.cloud ? 20 : 0, stripTicks = [];
+  const sigOn = cfg.cloud && cfg.dia && !!DIA_RULES[cfg.interval], stripH = sigOn ? 18 : 0;   // 꺾임 신호 막대 자리 (구름대·다이아를 둘 다 켰을 때)
   const right = 70, top = 24, pw = W - right, bot = H - 20 - lower - volH - stripH, vBot = H - 20 - lower;
   const rng = vis.length ? vis : ch.candles.slice(-1);
   let hi = -Infinity, lo = Infinity; for (const k of rng) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
@@ -1034,6 +1036,18 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
   const vs = vSlots(t0, view, ms, pw);
   for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, H - 16, GRID); }
+  // 다이아 계산 (꺾임 신호도 같이 씀)
+  const lastK = ch.candles[n - 1];
+  if (cfg.dia) {
+    const key = [cfg.interval, n, n > 1 ? ch.candles[n - 2][0] : 0, ch.candles[0][0]].join();
+    if (key !== ch.diaKey) { [ch.dia, ch.diaLive] = calcDiamonds(ch.candles, cfg.interval); ch.diaKey = key; ch.diaNow = null; }
+  }
+  const diaAt = t => {
+    if (t !== lastK[0] || !ch.diaLive) return ch.dia.get(t);
+    const lk = lastK[2] + "," + lastK[3] + "," + lastK[4];     // 진행 중 봉: 가격이 바뀔 때만 다시 판단, 조건이 맞는 동안만 보임
+    if (!ch.diaNow || ch.diaNow[0] !== lk) ch.diaNow = [lk, liveDiamond(ch.candles, cfg.interval, ch.diaLive)];
+    return ch.diaNow[1];
+  };
   // 구름대
   if (cfg.cloud) {
     const cd = ch.cloud, price = ch.candles[n - 1][4], tLast = ch.candles[n - 1][0];
@@ -1043,7 +1057,8 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     if (cd.hist && t0 < oldEnd) { pastNeed(old, t0, Math.min(t0 + view * ms, oldEnd), ms); if (pastBusy(old) && Date.now() < restUntil) text("요청이 많아 잠시 쉬는 중…", 4, bot - 8, DIM); }
     if (cd.k["1m"]) for (const [name, tf, , , cols] of CLOUD_SPECS) {
       const rs = [];                                      // 칸마다 구름 값은 한 번만 계산 (위·아래 선이 같이 씀)
-      for (let i = 0; i < view; i++) { const t = t0 + i * ms; if (t > tLast) break; rs.push(t + ms >= thr[tf] ? cd.at(name, t + ms, price) : cd.hist ? pastAt(old, name, t + ms) : null); }
+      const at = i => { const t = t0 + i * ms; return t + ms >= thr[tf] ? cd.at(name, t + ms, price) : cd.hist ? pastAt(old, name, t + ms) : null; };
+      for (let i = 0; i < view; i++) { if (t0 + i * ms > tLast) break; rs.push(at(i)); }
       [1, -1].forEach((side, si) => {
         ctx.strokeStyle = cols[si]; ctx.beginPath(); let pen = false;
         for (let i = 0; i < rs.length; i++) {
@@ -1055,11 +1070,20 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
         }
         ctx.stroke();
       });
-      const sy = bot + 6 + stripTicks.length * 3; stripTicks.push([sy, cols[0]]);      // 정렬 띠의 이 구름대 줄 (같은 색이 이어지는 구간은 한 번에 칠함)
-      for (let i = 0, run = null; i <= rs.length; i++) {
-        const r = rs[i], k = r && vis[i - slot0], st = !k ? 0 : k[4] > r[0] + r[1] ? 1 : k[4] < r[0] - r[1] ? -1 : 2;
-        if (run && run[0] !== st) { if (run[0]) rect(Math.round(run[1] * step), sy, Math.round(i * step), sy + 2, run[0] === 1 ? UP : run[0] === -1 ? DN : STRIP_IN); run = null; }
-        if (!run) run = [st, i];
+      if (sigOn && name === (SIG_CLOUD[cfg.interval] || "mag")) {       // 꺾임 신호 (화면 왼쪽 밖 몇 봉까지 같이 봄)
+        const { N, M, TH } = SIG, B = 2 * N + M + 1, m = [], side = [];
+        for (let i = -B; i < rs.length; i++) { m.push(i < 0 ? at(i) : rs[i]); const h = diaAt(t0 + i * ms); side.push(!h ? 0 : h[0] === "mag" ? -1 : 1); }
+        const cond = j => {
+          const a = m[j], b = m[j - N], c = m[j - 2 * N]; if (!a || !b || !c) return 0;
+          const bend = (a[0] - 2 * b[0] + c[0]) / a[1], d = bend >= TH ? 1 : bend <= -TH ? -1 : 0;
+          if (d) for (let q = j - M; q <= j; q++) if (side[q] === d) return d;
+          return 0;
+        };
+        for (let i = 0; i < rs.length; i++) {
+          const d = cond(i + B); if (!d || cond(i + B - 1) === d) continue;      // 조건이 켜지는 봉에만 한 번
+          const wx = Math.round(i * step + step / 2), hw = Math.max(0, Math.round((body - 1) / 2));   // 캔들 몸통과 같은 폭의 막대
+          rect(wx - hw, bot + 7, wx + 1 + hw, bot + 19, d > 0 ? UP : DN);
+        }
       }
     }
   }
@@ -1074,16 +1098,8 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   }
   // 다이아
   if (cfg.dia) {
-    const key = [cfg.interval, n, n > 1 ? ch.candles[n - 2][0] : 0, ch.candles[0][0]].join();
-    if (key !== ch.diaKey) { [ch.dia, ch.diaLive] = calcDiamonds(ch.candles, cfg.interval); ch.diaKey = key; ch.diaNow = null; }
-    const lastK = ch.candles[n - 1];
     vis.forEach((k, i) => {
-      let hit = ch.dia.get(k[0]);
-      if (k === lastK && ch.diaLive) {                      // 진행 중 봉: 가격이 바뀔 때만 다시 판단, 조건이 맞는 동안만 보임
-        const lk = k[2] + "," + k[3] + "," + k[4];
-        if (!ch.diaNow || ch.diaNow[0] !== lk) ch.diaNow = [lk, liveDiamond(ch.candles, cfg.interval, ch.diaLive)];
-        hit = ch.diaNow[1];
-      }
+      const hit = diaAt(k[0]);
       if (!hit) return;
       const kind = hit[0], cx = (i + slot0) * step + step / 2, s = DIA_SIZE[hit[1]];
       let cy = kind !== "mag" ? y(k[3]) + s + 4 : y(k[2]) - s - 4; cy = Math.min(Math.max(cy, top), bot + 6);
@@ -1102,7 +1118,6 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     }
   }
   ctx.restore();
-  for (const [sy, col] of stripTicks) rect(pw + 3, sy, pw + 8, sy + 2, col);   // 띠의 줄마다 그 구름대 색 표시
   drawPos(ch, y, top, bot, pw, W);                        // 내 포지션: 진입가(손익) 선 · 청산가 선
   // 현재가 선 (마지막 캔들 색: 오르면 초록, 내리면 빨강) · 가격표 · 남은 시간
   const last = vis.length ? vis[vis.length - 1] : ch.candles[n - 1];
