@@ -143,16 +143,24 @@
   /* 당기는 동안: 조각이 문턱을 넘을 때마다 하나씩 '톡' 튀어나옴 (손가락 속도와 상관없이 제 박자로) · 끝까지 당기면 전체가 한 번 '딸깍' */
   #ptr.arm svg { animation:ptrarm .32s cubic-bezier(.3,0,.2,1); }
   @keyframes ptrarm { 0% { transform:scale(1); } 32% { transform:scale(1.32) rotate(-10deg); } 68% { transform:scale(.9) rotate(3deg); } 100% { transform:scale(1); } }
-  /* 불러오는 동안: 움츠렸다(예비 동작) → 튕겨 나가 잠깐 멈춤 → 되돌아와 '탁' 맞물림. 조각마다 조금씩 늦게 따라와 살아 있는 느낌 */
-  #ptr.spin svg > * { animation:1.15s cubic-bezier(.45,0,.15,1) infinite both; }
-  #ptr.spin .po { animation-name:ptra; } #ptr.spin .pt { animation-name:ptrb; animation-delay:.05s; } #ptr.spin .pw { animation-name:ptrc; animation-delay:.02s; }
-  #ptr.spin .pl { animation-name:ptrd; animation-delay:.08s; } #ptr.spin .pp { animation-name:ptrd; animation-delay:.16s; }
-  @keyframes ptra { 0%, 76%, 100% { transform:translate(0, 0) scale(1); } 10% { transform:translate(4px, 4px) scale(.93); } 32% { transform:translate(-25px, -25px) scale(1.07); } 42%, 50% { transform:translate(-19px, -19px) scale(1); } 66% { transform:translate(3px, 3px) scale(.94); } }
-  @keyframes ptrb { 0%, 76%, 100% { transform:translate(0, 0) scale(1); } 10% { transform:translate(-4px, -4px) scale(.93); } 32% { transform:translate(25px, 25px) scale(1.07); } 42%, 50% { transform:translate(19px, 19px) scale(1); } 66% { transform:translate(-3px, -3px) scale(.94); } }
-  @keyframes ptrc { 0% { transform:rotate(0) scale(1); } 10% { transform:rotate(-14deg) scale(.76); } 32% { transform:rotate(102deg) scale(1.42); } 42%, 50% { transform:rotate(90deg) scale(1.25); } 66% { transform:rotate(187deg) scale(.8); } 76%, 100% { transform:rotate(180deg) scale(1); } }
-  @keyframes ptrd { 0% { transform:rotate(0) scale(1); } 10% { transform:rotate(-22deg) scale(.58); } 32% { transform:rotate(194deg) scale(1.85); } 42%, 50% { transform:rotate(180deg) scale(1.5); } 66% { transform:rotate(370deg) scale(.72); } 76%, 100% { transform:rotate(360deg) scale(1); } }
-  /* 닫힐 때: 전체가 부드럽게 돌면서 작아지고, 조각은 가운데로 모이며 사라짐 */
-  #ptr.out { transition:transform .24s cubic-bezier(.45,0,.4,1), opacity .12s ease-in .09s; }
+  /* 불러오는 동안 (실제 로드 단계에 묶음):
+       놓는 순간 = 조각이 움츠렸다 튕겨 나가 '열림' → 불러오는 동안 = 열린 채로 천천히 숨 쉬고 다이아·가운데 칸이 돎 (끝이 따로 없는 동작)
+       → 차트가 준비된 순간 = 그 자리에서 '탁' 맞물리고, 올라가는 화면과 함께 돌면서 사라짐 */
+  #ptr.spin .po { animation:ptraO .3s cubic-bezier(.4,0,.2,1) both, ptraI .9s ease-in-out .3s infinite alternate; }
+  #ptr.spin .pt { animation:ptrbO .3s cubic-bezier(.4,0,.2,1) .03s both, ptrbI .9s ease-in-out .33s infinite alternate; }
+  #ptr.spin .pw { animation:ptrcO .3s cubic-bezier(.4,0,.2,1) .015s both, ptrcI 2.2s linear .315s infinite; }
+  #ptr.spin .pl { animation:ptrdO .3s cubic-bezier(.4,0,.2,1) .05s both, ptrdI 1.5s linear .35s infinite; }
+  #ptr.spin .pp { animation:ptrdO .3s cubic-bezier(.4,0,.2,1) .09s both, ptrdI 1.5s linear .39s infinite; }
+  @keyframes ptraO { 0% { transform:translate(0, 0) scale(1); } 22% { transform:translate(4px, 4px) scale(.93); } 70% { transform:translate(-25px, -25px) scale(1.07); } 100% { transform:translate(-19px, -19px) scale(1); } }
+  @keyframes ptraI { 0% { transform:translate(-19px, -19px) scale(1); } 100% { transform:translate(-24px, -24px) scale(1); } }
+  @keyframes ptrbO { 0% { transform:translate(0, 0) scale(1); } 22% { transform:translate(-4px, -4px) scale(.93); } 70% { transform:translate(25px, 25px) scale(1.07); } 100% { transform:translate(19px, 19px) scale(1); } }
+  @keyframes ptrbI { 0% { transform:translate(19px, 19px) scale(1); } 100% { transform:translate(24px, 24px) scale(1); } }
+  @keyframes ptrcO { 0% { transform:rotate(0) scale(1); } 22% { transform:rotate(-14deg) scale(.76); } 70% { transform:rotate(100deg) scale(1.42); } 100% { transform:rotate(90deg) scale(1.25); } }
+  @keyframes ptrcI { 0% { transform:rotate(90deg) scale(1.25); } 100% { transform:rotate(450deg) scale(1.25); } }
+  @keyframes ptrdO { 0% { transform:rotate(0) scale(1); } 22% { transform:rotate(-22deg) scale(.58); } 70% { transform:rotate(192deg) scale(1.8); } 100% { transform:rotate(180deg) scale(1.5); } }
+  @keyframes ptrdI { 0% { transform:rotate(180deg) scale(1.5); } 100% { transform:rotate(540deg) scale(1.5); } }
+  /* 닫힐 때: 아이콘 전체가 올라가는 화면과 같은 속도로 같이 올라가며(겹치지 않음) 돌면서 작아짐 */
+  #ptr.out { transition:transform .4s cubic-bezier(.4,0,.2,1) .05s, opacity .16s ease-in .22s; }
   .ptr-back { transition:transform .15s ease-out; }
   /* Cycle 탭: 반감기 구간별 '저점 대비 배수' — 가격 차트 자리를 통째로 바꿔 보여 줌 */
   #cyc { display:none; flex:1; flex-direction:column; min-height:0; }
@@ -325,7 +333,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-k";
+const BUILD = "1207-m";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2127,23 +2135,22 @@ requestAnimationFrame(render);
     if (y0 == null) return; y0 = null;
     if (d >= TRIG) {
       busy = true; loading();
-      try { sessionStorage.setItem("ptr", String(Date.now())); } catch (e) {}   // 조각 동작이 시작된 시각 → 새로 불러온 뒤 그 박자 그대로 이어감
+      try { sessionStorage.setItem("ptr", String(Date.now())); } catch (e) {}   // 조각 동작이 시작된 시각 → 새로 불러온 뒤 그 흐름 그대로 이어감
       diag.pull();
       setTimeout(() => location.reload(), 200);            // 화면이 제자리(HOLD)에 멈춘 직후 바로 새로 불러옴
     } else set(0, true);
   };
   addEventListener("touchend", end); addEventListener("touchcancel", () => { if (y0 != null) { y0 = null; set(0, true); } });
-  // 닫기: 조각이 지금 있는 자리·각도에서 그대로 가운데로 모이며 사라짐 (어느 순간에 끝나도 끊기거나 튀지 않음) + 전체가 돌며 작아짐
-  // (scale(0) 은 중간 모습을 계산할 수 없어 바로 튀므로 아주 작은 값으로)
-  const GATHER = [[pp, "translate(-38.7px, 38.7px) scale(.02)", 0], [pl, "translate(38.7px, -38.7px) scale(.02)", .01], [po, "translate(50px, 50px) scale(.02)", .02], [pt, "translate(-50px, -50px) scale(.02)", .03], [pw, "scale(.02)", .05]];
+  // 닫기 (차트가 준비된 순간): 조각이 지금 있는 자리·각도에서 그대로 '탁' 맞물리고, 아이콘 전체는 올라가는 화면과 함께 돌면서 작아져 사라짐
+  const PIECES = [po, pt, pw, pl, pp];
   const close = () => {
-    const now = GATHER.map(([n]) => getComputedStyle(n).transform);
+    const now = PIECES.map(n => getComputedStyle(n).transform);
     el.classList.remove("spin");
-    GATHER.forEach(([n], i) => { n.style.transition = "none"; n.style.transform = now[i] === "none" ? "" : now[i]; n.style.opacity = 1; });
+    PIECES.forEach((n, i) => { n.style.transition = "none"; n.style.transform = now[i] === "none" ? "" : now[i]; n.style.opacity = 1; });
     void el.offsetWidth; el.classList.add("out");
-    for (const [n, to, dl] of GATHER) { n.style.transition = `transform .19s cubic-bezier(.5,0,.8,.4) ${dl}s, opacity .17s ease-in ${dl}s`; n.style.transform = to; n.style.opacity = 0; n._on = false; }
-    el.style.transition = ""; el.style.transform = el.style.transform.replace(/translateY\(([-\d.]+)px\).*/, (m, v) => `translateY(${v - 10}px) rotate(200deg) scale(.3)`); el.style.opacity = 0;
-    for (const n of parts()) { n.classList.remove("ptr-back"); n.style.transition = "transform .4s cubic-bezier(.55,0,.2,1)"; n.style.transform = ""; }   // 처음엔 천천히 → 아이콘이 먼저 사라진 뒤 화면이 올라와 겹치지 않음
+    for (const n of PIECES) { n.style.transition = "transform .17s cubic-bezier(.3,1.5,.5,1)"; n.style.transform = "matrix(1, 0, 0, 1, 0, 0)"; }
+    el.style.transition = ""; el.style.transform = el.style.transform.replace(/translateY\(([-\d.]+)px\).*/, (m, v) => `translateY(${v - d}px) rotate(200deg) scale(.3)`); el.style.opacity = 0;
+    for (const n of parts()) { n.classList.remove("ptr-back"); n.style.transition = "transform .4s cubic-bezier(.4,0,.2,1)"; n.style.transform = ""; }
     setTimeout(() => {
       for (const n of parts()) n.style.transition = "";
       for (const [n, , off] of STEPS) { n.style.transition = "none"; n.style.transform = off; n.style.opacity = 0; n._on = false; }
