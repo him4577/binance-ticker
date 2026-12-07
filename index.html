@@ -117,6 +117,12 @@
   #pos { display:none; position:fixed; z-index:41; right:12px; top:150px; width:240px; flex-direction:column; gap:8px; background:#1e2329; border:1px solid #474d57; border-radius:10px; padding:12px 14px; font-size:13px; }
   #pos.on { display:flex; }
   #pos .grip { display:none; }
+  #pos { max-height:calc(100vh - 170px); overflow-y:auto; }
+  /* 차트 표시 옵션: 한곳에 모은 켜고 끄는 버튼 (켜진 것은 밝은 테두리 + 모서리 체크) */
+  #opts { display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; padding-bottom:10px; border-bottom:1px solid #2b3139; flex:0 0 auto; }
+  #opts .chip { position:relative; text-align:center; padding:8px 0; border:1px solid #2b3139; border-radius:7px; font-size:13px; background:transparent; color:var(--fg); font-weight:500; }
+  #opts .chip.on { border-color:var(--fg); background:transparent; font-weight:600; }
+  #opts .chip.on::after { content:"✓"; position:absolute; top:-1px; right:-1px; width:15px; height:12px; line-height:12px; font-size:9px; font-weight:700; color:#181a20; background:var(--fg); border-radius:0 7px 0 6px; }
   #pos-bg { display:none; position:fixed; inset:0; z-index:40; } #pos.on + #pos-bg { display:block; }
   #pos .seg { display:grid; grid-template-columns:1fr 1fr; gap:3px; background:#2b3139; border-radius:7px; padding:3px; }
   #pos .seg span { text-align:center; padding:6px 0; border-radius:5px; cursor:pointer; color:var(--dim); font-weight:600; user-select:none; transition:background .13s, color .13s; }
@@ -200,9 +206,10 @@
     .stat { padding:8px 14px 9px; gap:10px; }
     .s24 { font-size:10px; gap:2px 10px; }
     .head { padding:4px 8px 4px; gap:4px; }
-    .ivs { flex:1 1 100%; }
+    .ivs { flex:1 1 0; min-width:0; }
     .ivs .btn { padding:7px 9px; font-size:13.5px; }
-    .tools { flex:1 1 100%; padding:2px 2px 4px; }
+    .tools { flex:0 0 auto; }
+    #pos { max-height:88vh; } #opts { gap:8px; padding-bottom:14px; } #opts .chip { padding:11px 0; font-size:14.5px; border-radius:9px; }
     .chip { padding:3px 9px; font-size:12.5px; }   /* 버튼 7개가 한 줄에 들어가게 */
     #b-ohlc { display:none; }                /* 휴대폰: OHLC 는 항상 켜 둠 */
     #wrap { padding:0 4px 4px; min-height:200px; }
@@ -273,13 +280,6 @@
 <div class="head">
   <span class="ivs" id="ivs"></span>
   <span class="tools">
-    <span class="chip" id="b-log" title="가격 축을 로그(비율) 눈금으로">Log</span>
-    <span class="chip" id="b-ohlc">OHLC</span>
-    <span class="chip" id="b-cloud">Cloud</span>
-    <span class="chip" id="b-dia">Diamond</span>
-    <span class="chip" id="b-fc" title="예측 (앞으로의 예상 범위)">Fcst</span>
-    <span class="chip" id="b-dual" title="BTC·ETH 같이 보기">BE</span>
-    <span class="chip vs" id="b-vs" title="과거 같은 흐름과 비교">PAST</span>
     <span class="chip" id="b-pos" title="내 포지션"><svg viewBox="0 0 14 10" width="14" height="10"><path d="M1 1h12M1 5h12M1 9h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg></span>
   </span>
 </div>
@@ -302,6 +302,15 @@
 </div>
 <div id="pos">
   <span class="grip"></span>
+  <div id="opts">
+    <span class="chip" id="b-log" title="가격 축을 로그(비율) 눈금으로">Log</span>
+    <span class="chip" id="b-ohlc">OHLC</span>
+    <span class="chip" id="b-cloud">Cloud</span>
+    <span class="chip" id="b-dia">Diamond</span>
+    <span class="chip" id="b-fc" title="예측 (앞으로의 예상 범위)">Fcst</span>
+    <span class="chip" id="b-dual" title="BTC·ETH 같이 보기">BE</span>
+    <span class="chip vs" id="b-vs" title="과거 같은 흐름과 비교">PAST</span>
+  </div>
   <div class="seg" id="pos-sym"><span data-v="BTCUSDT">BTC</span><span data-v="ETHUSDT">ETH</span></div>
   <div id="pos-card" style="display:none"></div>
   <div class="row sw"><span class="lb">API</span><span class="st" id="api-st"></span><span class="b sm" id="api-btn">Connect</span></div>
@@ -366,7 +375,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-V";
+const BUILD = "1207-W";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
