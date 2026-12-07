@@ -135,6 +135,11 @@
   #pos .btns { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
   #pos .b { cursor:pointer; padding:7px 0; text-align:center; border-radius:5px; background:#2b3139; color:var(--fg); user-select:none; }
   #pos .b.ok { background:var(--fg); color:#181a20; font-weight:600; }
+  #pos .st { flex:1 1 auto; text-align:right; color:var(--dim); font-size:12px; }
+  #pos .b.sm { padding:5px 10px; }
+  #api-box { display:none; flex-direction:column; gap:8px; } #api-box.on { display:flex; }
+  #api-box input { text-align:left; } #api-sec { -webkit-text-security:disc; }
+  #pos input:disabled { opacity:.55; }
   /* 당겨서 새로 고침 (휴대폰): 화면 전체가 손가락을 따라 내려오고, 위에 드러난 빈 곳에 새로 고침 표시 */
   #ptr { position:fixed; left:50%; top:0; width:18px; height:18px; margin-left:-9px; opacity:0; z-index:60; pointer-events:none; }
   #ptr svg { width:100%; height:100%; display:block; overflow:visible; }
@@ -280,6 +285,12 @@
 <div id="pos">
   <span class="grip"></span>
   <div class="seg" id="pos-sym"><span data-v="BTCUSDT">BTC</span><span data-v="ETHUSDT">ETH</span></div>
+  <div class="row sw"><span class="lb">API</span><span class="st" id="api-st"></span><span class="b sm" id="api-btn">Connect</span></div>
+  <div id="api-box">
+    <input id="api-key" placeholder="API Key" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <input id="api-sec" placeholder="Secret Key" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <div class="btns"><span class="b" id="api-del">Remove</span><span class="b ok" id="api-save">Save</span></div>
+  </div>
   <div class="row sw"><span class="lb">Show</span><span class="tg" id="pos-on"><i></i></span></div>
   <div class="seg" id="pos-side"><span data-v="L">Long</span><span data-v="S">Short</span></div>
   <div class="row"><span class="lb">Entry</span><input id="pos-entry" inputmode="decimal" autocomplete="off"></div>
@@ -334,7 +345,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-E";
+const BUILD = "1207-F";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1232,9 +1243,59 @@ function draw() {
 }
 // ================= 내 포지션 (진입가 · 수량 · 보유 USDT → 손익 · 청산가) =================
 const STOP = "#a78bfa", LIQ = "#ff8a3d", POS_FONT = FONT.replace("500 11px", "600 10px"), MMR = { BTCUSDT: 0.004, ETHUSDT: 0.005 };   // 유지증거금률: 바이낸스 첫 구간
-function posOf(sym) { const p = cfg.pos && cfg.pos[sym]; return p && p.entry > 0 && p.qty > 0 ? p : null; }
+// ---- 바이낸스 API: 내 포지션 자동 표시 (읽기 전용 키) ----
+//  키는 이 브라우저 안(localStorage "bticker_api")에만 저장하고 바이낸스로만 보냄. 요청은 포지션 조회 한 가지 (15초마다, 화면이 보일 때만)
+//  키·권한·IP 문제로 거절되면 키를 다시 넣기 전까지 요청을 멈춤 (틀린 요청을 반복하지 않게)
+const api = { k: "", s: "", pos: null, st: "", next: 0, busy: false, off: 0, had: {} };
+try { const a = JSON.parse(localStorage.getItem("bticker_api") || "null"); if (a && a.k && a.s) { api.k = a.k; api.s = a.s; } } catch (e) {}
+const API_ST = { ok: "Connected", key: "Key error", err: "Error", net: "Offline" };
+let apiPaint = () => {};
+async function apiSign(secret, msg) {                     // HMAC-SHA256 → 16진수
+  const enc = new TextEncoder(), key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return [...new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(msg)))].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function apiParse(list) {                                 // 포지션 목록 → { 코인: { side, entry, qty, usdt(증거금), liq } }
+  const P = {};
+  for (const it of list) {
+    const amt = +it.positionAmt; if (!amt || !SYMS.includes(it.symbol)) continue;
+    const n = Math.abs(+it.notional || amt * +it.entryPrice), lev = +it.leverage;
+    if (P[it.symbol] && P[it.symbol].n >= n) continue;      // 양방향(헤지) 모드로 롱·숏이 다 있으면 큰 쪽만
+    const usdt = +it.initialMargin || +it.positionInitialMargin || +it.isolatedMargin || +it.isolatedWallet || (lev > 0 ? n / lev : 0);
+    P[it.symbol] = { side: amt > 0 ? "L" : "S", entry: +it.entryPrice, qty: Math.abs(amt), usdt, liq: +it.liquidationPrice || 0, n, api: true };
+  }
+  return P;
+}
+async function apiPoll() {
+  if (!api.k || api.busy || document.hidden || Date.now() < api.next || Date.now() < restUntil) return;
+  api.busy = true; const k0 = api.k; let st = api.st, wait = 15e3, pos = api.pos;
+  try {
+    const q = `recvWindow=10000&timestamp=${Date.now() + api.off}`, sig = await apiSign(api.s, q);
+    const r = await fetch(`https://fapi.binance.com/fapi/v3/positionRisk?${q}&signature=${sig}`, { headers: { "X-MBX-APIKEY": api.k } });
+    const h = +r.headers.get("x-mbx-used-weight-1m"); if (h > 0) wUsed = h;
+    const j = await r.json().catch(() => null), code = j && j.code;
+    if (r.status === 429 || r.status === 418) { restUntil = Math.max(restUntil, Date.now() + Math.max((+r.headers.get("retry-after") || 0) * 1000, 60e3) + 5000); wait = 120e3; }
+    else if (r.ok && Array.isArray(j)) { pos = apiParse(j); st = "ok"; }
+    else if (code === -1021) { const t = await (await fetch("https://fapi.binance.com/fapi/v1/time")).json(); api.off = t.serverTime - Date.now(); wait = 2000; }   // 시계 차이 → 서버 시각에 맞춰 다시
+    else if (r.status === 401 || r.status === 403 || code === -2014 || code === -2015 || code === -1022) { st = "key"; pos = null; wait = Infinity; }
+    else { st = "err"; wait = 60e3; }
+  } catch (e) { if (!pos) st = "net"; wait = 30e3; }
+  api.busy = false;
+  if (k0 !== api.k) return;                               // 도중에 키가 바뀌었으면 버림
+  if (pos && pos !== api.pos) for (const sy of SYMS) {    // 포지션이 닫히면 손으로 넣어 둔 스탑도 지움 (다음 포지션에 남지 않게)
+    if (!pos[sy] && api.had[sy] && cfg.pos && cfg.pos[sy] && cfg.pos[sy].stop) { cfg.pos = Object.assign({}, cfg.pos, { [sy]: Object.assign({}, cfg.pos[sy], { stop: 0 }) }); save(); }
+    api.had[sy] = !!pos[sy];
+  }
+  api.pos = pos; api.st = st; api.next = Date.now() + wait; dirty = true; apiPaint(); paintButtons();
+}
+const apiLive = () => !!(api.k && api.pos);                // API 로 받은 포지션을 쓰는 중
+function posOf(sym) {
+  const m = cfg.pos && cfg.pos[sym];
+  if (apiLive()) { const a = api.pos[sym]; return a ? Object.assign({}, a, { stop: m && m.stop || 0, off: !!(m && m.off) }) : null; }   // 거래소 값 + 내가 넣은 스탑·표시 여부
+  return m && m.entry > 0 && m.qty > 0 ? m : null;
+}
 function posPnl(p, now) { return (now - p.entry) * p.qty * (p.side === "S" ? -1 : 1); }
-function posLiq(sym, p) {                                 // 보유 USDT 가 다 깎여 유지증거금만 남는 가격
+function posLiq(sym, p) {                                 // 보유 USDT 가 다 깎여 유지증거금만 남는 가격 (API 포지션은 거래소가 준 청산가 그대로)
+  if (p.api) return p.liq > 0 ? p.liq : null;
   const m = MMR[sym] || 0.005, u = p.usdt; if (!(u > 0)) return null;
   const v = p.side === "S" ? (p.entry * p.qty + u) / (p.qty * (1 + m)) : (p.entry * p.qty - u) / (p.qty * (1 - m));
   return v > 0 ? v : null;
@@ -1292,25 +1353,27 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   const span = (hi - lo) || 1, y = p => bot - yFrac(p, lo, hi) * (bot - top);
   const step = (pw - padR(pw)) / cfg.view, body = Math.max(1, step * 0.6), slot0 = view - emptyR - vis.length, dx = -fo * step;
   if (which === "main") map = { lo, span, top, bot, pw, step, slot0, vis, t0, view, dx };
-  // 예측 면: 마지막 캔들 오른쪽 빈 자리에, 이 차트의 봉 단위로 다음 봉들의 예상 범위를 아주 연한 면으로
-  //  조금 진한 안쪽 = 몸통(절반이 들어온 범위 25~75%), 더 연한 바깥 = 꼬리(10~90%)
+  // 예측 면: 기준 시각(15분 미만 봉 = 방금 닫힌 봉 / 그 이상 = 마지막 15분봉 마감)의 한 점에서 시작해 오른쪽 빈 자리까지 퍼지는 아주 연한 면
+  //  조금 진한 안쪽 = 몸통(절반이 들어온 범위 25~75%), 더 연한 바깥 = 꼬리(10~90%). 이 차트의 봉 단위 시간 그대로
   //  맨 아래층에 깔아서 기준선·캔들·글자가 그 위에 옴
   //  초록빛 = 오르는 쪽으로 기움 / 붉은빛 = 내리는 쪽 / 회색 = 어느 쪽도 아님(또는 방향을 내지 않는 기간)
-  if (cfg.fcst && ch.fc && ch.fc[1] && ch.offset - fo <= 0 && vis.length > 1 && Date.now() - ch.fc[0] < 2.1e6) {
-    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
-    const te = ch.fc[0] + 900000, lk = vis[vis.length - 1], pc = vis[vis.length - 2][4], G = [];
-    const x0 = (vis.length - 1 + slot0) * step + step / 2, xa = Math.ceil((vis.length + slot0) * step), xb = pw - 3 - dx;
-    while (G.length < 400 && x0 + (G.length - 1) * step < xb) {   // 봉마다 범위 (진행 중인 봉부터, 화면 끝을 한 칸 넘을 때까지)
-      const g = fcGhost(ch.fc[1], te, ms, lk[0], pc, lk[0] + (G.length + 1) * ms); if (!g) break;
-      G.push([g[0], y(g[4]), y(g[3]), y(g[2]), y(g[1])]);
+  if (cfg.fcst && ch.fc && ch.fc[1] && ch.fc[1][0] && ch.offset - fo <= 0 && vis.length > 1 && Date.now() - ch.fc[0] < 2.1e6) {
+    const res = ch.fc[1], te = ch.fc[0] + 900000, lk = vis[vis.length - 1], pc = vis[vis.length - 2][4], sub = ms < 900000;
+    const x0 = (vis.length - 1 + slot0) * step + step / 2, xb = pw - 3 - dx;   // x0 = 진행 중인 봉의 가운데 (= 그 봉이 끝나는 시각 자리)
+    const xs = Math.round(x0 + Math.max(-1, ((sub ? lk[0] : te) - lk[0]) / ms - 1) * step), ya = y(sub ? pc : res[0][1][0]), P = [[xs, 0, ya, ya, ya, ya]];
+    for (let x = xs + 1; x <= xb; x++) {                  // 화면 점 하나씩 이어서 계산 → 꺾이는 데 없이 매끈하게
+      const g = fcGhost(res, te, ms, lk[0], pc, lk[0] + ((x - x0) / step + 1) * ms); if (!g) break;
+      P.push([x, g[0], y(g[4]), y(g[3]), y(g[2]), y(g[1])]);
     }
-    for (let x = xa; x < xb; x++) {                       // 세로 한 줄씩: 봉과 봉 사이는 곧게 이어서
-      const u = (x + .5 - x0) / step, j = Math.floor(u), a = G[j], b = G[j + 1]; if (!a || !b) break;
-      const w = u - j, yy = q => Math.round(a[q] + (b[q] - a[q]) * w), col = FC_COL[b[0]];
-      const o1 = Math.max(yy(1), top), o2 = Math.min(yy(4), bot), i1 = Math.max(yy(2), top), i2 = Math.min(yy(3), bot);   // 차트 칸을 넘는 부분은 자름
-      if (o2 > o1) rect(x, o1, x + 1, o2, col[0]);
-      if (i2 > i1) rect(x, i1, x + 1, i2, col[1]);
-    }
+    ctx.save(); ctx.beginPath(); ctx.rect(0, top, pw, bot - top); ctx.clip(); ctx.translate(dx, 0);   // 차트 칸을 넘는 부분은 자름
+    for (const [a, b, ci] of [[2, 5, 0], [3, 4, 1]])      // 꼬리 면 → 몸통 면. 색(기울기)이 같은 구간끼리 한 덩어리로 칠함
+      for (let i = 0; i < P.length - 1;) {
+        let k = i + 1; while (k < P.length - 1 && P[k + 1][1] === P[i + 1][1]) k++;
+        ctx.fillStyle = FC_COL[P[i + 1][1]][ci]; ctx.beginPath(); ctx.moveTo(P[i][0], P[i][a]);
+        for (let q = i + 1; q <= k; q++) ctx.lineTo(P[q][0], P[q][a]);
+        for (let q = k; q >= i; q--) ctx.lineTo(P[q][0], P[q][b]);
+        ctx.fill(); i = k;
+      }
     ctx.restore();
   }
   for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = yAt(fr, lo, hi); line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
@@ -1982,30 +2045,59 @@ document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
     for (const b of $("pos-side").children) b.classList.toggle("on", b.dataset.v === side);
     $("pos-on").classList.toggle("on", !off);
     const p = read(), ok = p.entry > 0 && p.qty > 0, now = +latest[sym], pe = $("pos-pnl");
-    const pnl = ok && now ? posPnl(p, now) : null, liq = ok ? posLiq(sym, p) : null;
+    const pnl = ok && now ? posPnl(p, now) : null, liq = ok ? posLiq(sym, apiLive() && posOf(sym) || p) : null;
     pe.textContent = pnl == null ? "–" : fmtU(pnl) + (p.usdt > 0 ? ` (${fmtU(pnl / p.usdt * 100)}%)` : ""); pe.style.color = pnl == null ? "" : pnl >= 0 ? UP : DN;
     $("pos-liq").textContent = liq ? fmt(liq) : "–";
     const se = $("pos-sl"), sp = ok && p.stop > 0 ? posPnl(p, p.stop) : null;                 // 스탑에 닿았을 때의 손익
     se.textContent = sp == null ? "–" : fmtU(sp); se.style.color = sp == null ? "" : sp >= 0 ? UP : DN;
   };
-  const fill = () => { const p = (cfg.pos || {})[sym] || {}; side = p.side || "L"; off = !!p.off; ins[0].value = p.entry || ""; ins[1].value = p.qty || ""; ins[2].value = p.usdt || ""; ins[3].value = p.stop || ""; for (const i of ins) i.classList.remove("bad"); paint(); };
-  const close = () => { el.classList.remove("on"); for (const i of ins) i.blur(); };
-  $("b-pos").onclick = () => { sym = cfg.sym; fill(); el.style.top = Math.round($("b-pos").getBoundingClientRect().bottom + 6) + "px"; el.classList.add("on"); };
+  const fill = () => {
+    const live = apiLive(), m = (cfg.pos || {})[sym] || {}, p = live ? posOf(sym) || { off: !!m.off } : m;   // API 연결 중: 거래소 값을 보여 주고 스탑·표시만 고칠 수 있음
+    side = p.side || "L"; off = !!p.off; ins[0].value = p.entry || ""; ins[1].value = p.qty || ""; ins[2].value = p.usdt ? (live ? +p.usdt.toFixed(2) : p.usdt) : ""; ins[3].value = p.stop || "";
+    for (const i of ins) i.classList.remove("bad"); for (let q = 0; q < 3; q++) ins[q].disabled = live; paint();
+  };
+  const box = $("api-box"), ak = $("api-key"), as = $("api-sec");
+  apiPaint = () => {
+    const se = $("api-st"); se.textContent = api.k ? API_ST[api.st] || "…" : ""; se.style.color = api.st === "ok" ? UP : api.st === "key" || api.st === "err" ? DN : "";
+    $("api-btn").textContent = api.k ? "Edit" : "Connect";
+    if (el.classList.contains("on") && document.activeElement !== ins[3]) fill();
+  };
+  const apiBox = on => { box.classList.toggle("on", on); ak.value = as.value = ""; ak.classList.remove("bad"); as.classList.remove("bad"); ak.placeholder = api.k ? "API Key  ····" + api.k.slice(-4) : "API Key"; if (!on) { ak.blur(); as.blur(); } };
+  $("api-btn").onclick = () => apiBox(!box.classList.contains("on"));
+  $("api-save").onclick = () => {                         // 키는 이 브라우저에만 저장
+    const k = ak.value.trim(), sc = as.value.trim(); ak.classList.toggle("bad", !k); as.classList.toggle("bad", !sc); if (!k || !sc) return;
+    Object.assign(api, { k, s: sc, pos: null, st: "", next: 0, had: {}, off: 0 });
+    try { localStorage.setItem("bticker_api", JSON.stringify({ k, s: sc })); } catch (e) {}
+    apiBox(false); apiPaint(); apiPoll();
+  };
+  $("api-del").onclick = () => {
+    Object.assign(api, { k: "", s: "", pos: null, st: "", next: 0, had: {} });
+    try { localStorage.removeItem("bticker_api"); } catch (e) {}
+    apiBox(false); apiPaint(); paintButtons(); dirty = true;
+  };
+  const close = () => { el.classList.remove("on"); for (const i of ins) i.blur(); apiBox(false); };
+  $("b-pos").onclick = () => { sym = cfg.sym; apiPaint(); fill(); el.style.top = Math.round($("b-pos").getBoundingClientRect().bottom + 6) + "px"; el.classList.add("on"); };
   $("pos-bg").onclick = close;
   $("pos-sym").onclick = e => { const v = e.target.dataset.v; if (v && v !== sym) { sym = v; fill(); } };
   $("pos-on").onclick = () => {                           // 켜고 끄기는 누르는 즉시 차트에 반영 (입력 값은 그대로 둠)
     off = !off; paint();
-    if (posOf(sym)) { cfg.pos = Object.assign({}, cfg.pos, { [sym]: Object.assign({}, cfg.pos[sym], { off }) }); save(); paintButtons(); }
+    if (posOf(sym)) { cfg.pos = Object.assign({}, cfg.pos, { [sym]: Object.assign({}, (cfg.pos || {})[sym], { off }) }); save(); paintButtons(); dirty = true; }
   };
-  $("pos-side").onclick = e => { const v = e.target.dataset.v; if (v) { side = v; paint(); } };
+  $("pos-side").onclick = e => { const v = e.target.dataset.v; if (v && !apiLive()) { side = v; paint(); } };
   for (const i of ins) i.oninput = () => { i.classList.remove("bad"); paint(); };
   const apply = () => {
+    if (apiLive()) {                                      // API 연결 중: 스탑·표시 여부만 저장 (나머지는 거래소 값)
+      cfg.pos = Object.assign({}, cfg.pos, { [sym]: Object.assign({}, (cfg.pos || {})[sym], { stop: num(ins[3]) || 0, off }) }); save(); close(); paintButtons(); dirty = true; return;
+    }
     const p = read(); ins[0].classList.toggle("bad", !(p.entry > 0)); ins[1].classList.toggle("bad", !(p.qty > 0));
     if (!(p.entry > 0 && p.qty > 0)) return;
     cfg.pos = Object.assign({}, cfg.pos, { [sym]: p }); save(); close(); paintButtons();
   };
   $("pos-apply").onclick = apply;
-  $("pos-clear").onclick = () => { const o = Object.assign({}, cfg.pos); delete o[sym]; cfg.pos = o; save(); close(); paintButtons(); };
+  $("pos-clear").onclick = () => {
+    if (apiLive()) { ins[3].value = ""; apply(); return; }   // API 연결 중: 스탑만 지움
+    const o = Object.assign({}, cfg.pos); delete o[sym]; cfg.pos = o; save(); close(); paintButtons();
+  };
   el.addEventListener("keydown", e => { if (e.key === "Enter") apply(); else if (e.key === "Escape") close(); });
 }
 document.getElementById("b-dual").onclick = () => setDual(!cfg.dual);
@@ -2082,7 +2174,7 @@ function frame() {
   }
   const d = new Date();
   if (d.getSeconds() !== lastSec) {                       // 1초마다: 시계 · 남은 시간 · 새 봉
-    lastSec = d.getSeconds(); dirty = true; moveSliders();
+    lastSec = d.getSeconds(); dirty = true; moveSliders(); apiPoll();
     const cv_ = [d.getHours(), d.getMinutes(), d.getSeconds(), d.getMonth() + 1, d.getDate()];   // 시 · 분 · 초 · 월 · 일: 바뀐 칸만 다시 쓰고 반짝임
     clockParts.forEach((el, k) => { const v = pad(cv_[k]); if (el.textContent !== v) { const first = !el.textContent; el.textContent = v; if (!first) { el.classList.remove("fl"); void el.offsetWidth; el.classList.add("fl"); } } });
     for (const s of SYMS) if (latest[s] != null) charts[s].updateLive(+latest[s]);
