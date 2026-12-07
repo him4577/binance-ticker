@@ -377,7 +377,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1208-F";
+const BUILD = "1208-G";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2167,9 +2167,23 @@ document.getElementById("b-cloud").onclick = toggle("cloud");
 document.getElementById("b-dia").onclick = toggle("dia");
 document.getElementById("b-fc").onclick = toggle("fcst");
 const setSym = s => { const was = cfg.cyc, i0 = tabIndex(), dir = Math.sign(SYMS.indexOf(s) - i0); if (dir) viewGhost(dir); cfg.cyc = false; cfg.sym = s; save(); paintButtons(); if (was) resize(); if (dir) { draw(); viewAnim(dir); } };
-document.getElementById("title-box").onclick = () => setSym(SYMS[(SYMS.indexOf(cfg.sym) + 1) % SYMS.length]);
+document.getElementById("title-box").onclick = () => Date.now() - tabSwipe.at > 400 && setSym(SYMS[(SYMS.indexOf(cfg.sym) + 1) % SYMS.length]);
 for (const el of document.querySelectorAll(".coin[data-s]")) el.onclick = () => setSym(el.dataset.s);
 document.getElementById("tab-cyc").onclick = () => { if (cfg.cyc) return; viewGhost(1); cfg.cyc = true; save(); paintButtons(); cyShow(); cyDraw(); viewAnim(1); };
+// 위쪽 숫자 영역(가격·펀딩·거래량)을 옆으로 밀면 탭 이동: 왼쪽으로 밀면 다음 탭, 오른쪽으로 밀면 앞 탭 (끝에서는 그대로)
+const tabSwipe = { at: 0 };
+for (const el of document.querySelectorAll(".stat")) {
+  let x0 = null, y0 = 0;
+  el.addEventListener("touchstart", e => { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; if (x0 != null) y0 = e.touches[0].clientY; }, { passive: true });
+  el.addEventListener("touchend", e => {
+    if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+    if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const i = tabIndex() + (dx < 0 ? 1 : -1); if (i < 0 || i > SYMS.length) return;
+    tabSwipe.at = Date.now();
+    if (i === SYMS.length) document.getElementById("tab-cyc").onclick(); else setSym(SYMS[i]);
+  });
+  el.addEventListener("touchcancel", () => { x0 = null; });
+}
 
 // VS: 위 = 지금 차트, 아래 = 과거 같은 흐름 비교
 const TOUCH = matchMedia("(pointer: coarse)").matches;
