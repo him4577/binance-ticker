@@ -140,19 +140,23 @@
   #ptr svg { width:100%; height:100%; display:block; overflow:visible; }
   #ptr svg > * { transform-box:fill-box; transform-origin:50% 50%; }
   #ptr .po { transform-origin:0 0; } #ptr .pt { transform-origin:100% 100%; }
-  /* 불러오는 동안: 조각이 차례로 숨 쉬듯 (주황 → 분홍 → 청록 → 연두 → 가운데) */
-  /*  ㄱ·ㄴ 조각은 바깥으로 벌어졌다 다시 맞물리고, 가운데 칸과 다이아 둘은 그 사이에 돌면서 커졌다 작아짐 → 계속 조립되는 느낌 */
-  #ptr.spin svg > * { animation:1.05s cubic-bezier(.55,0,.25,1) infinite; }
-  #ptr.spin .po { animation-name:ptra; } #ptr.spin .pt { animation-name:ptrb; } #ptr.spin .pw { animation-name:ptrc; }
-  #ptr.spin .pl { animation-name:ptrd; } #ptr.spin .pp { animation-name:ptrd; animation-delay:.14s; }
-  @keyframes ptra { 0%, 68%, 100% { transform:translate(0, 0); } 34% { transform:translate(-22px, -22px); } }
-  @keyframes ptrb { 0%, 68%, 100% { transform:translate(0, 0); } 34% { transform:translate(22px, 22px); } }
-  @keyframes ptrc { 0% { transform:rotate(0) scale(1); } 34% { transform:rotate(90deg) scale(.5); } 68%, 100% { transform:rotate(180deg) scale(1); } }
-  @keyframes ptrd { 0% { transform:rotate(0) scale(1); } 34% { transform:rotate(180deg) scale(1.55); } 68%, 100% { transform:rotate(360deg) scale(1); } }
-  /* 닫힐 때: 화면이 올라가는 동안 조각이 가운데로 모이며 사라짐 */
-  #ptr.out { transition:transform .4s cubic-bezier(.22,1,.36,1), opacity .33s ease-in .07s; }
-  #ptr.out svg > * { transition:transform .33s cubic-bezier(.6,0,.8,.2), opacity .27s ease-in; transform:scale(0) rotate(90deg) !important; opacity:0 !important; }
-  #ptr.out .pp, #ptr.out .pl { transition-delay:.03s; } #ptr.out .pw { transition-delay:.08s; }
+  /* 당기는 동안: 조각이 문턱을 넘을 때마다 하나씩 '톡' 튀어나옴 (손가락 속도와 상관없이 제 박자로) · 끝까지 당기면 전체가 한 번 '딸깍' */
+  #ptr.arm svg { animation:ptrarm .32s cubic-bezier(.3,0,.2,1); }
+  @keyframes ptrarm { 0% { transform:scale(1); } 32% { transform:scale(1.32) rotate(-10deg); } 68% { transform:scale(.9) rotate(3deg); } 100% { transform:scale(1); } }
+  /* 불러오는 동안: 움츠렸다(예비 동작) → 튕겨 나가 잠깐 멈춤 → 되돌아와 '탁' 맞물림. 조각마다 조금씩 늦게 따라와 살아 있는 느낌 */
+  #ptr.spin svg > * { animation:1.15s cubic-bezier(.45,0,.15,1) infinite both; }
+  #ptr.spin .po { animation-name:ptra; } #ptr.spin .pt { animation-name:ptrb; animation-delay:.05s; } #ptr.spin .pw { animation-name:ptrc; animation-delay:.02s; }
+  #ptr.spin .pl { animation-name:ptrd; animation-delay:.08s; } #ptr.spin .pp { animation-name:ptrd; animation-delay:.16s; }
+  @keyframes ptra { 0%, 76%, 100% { transform:translate(0, 0) scale(1); } 10% { transform:translate(4px, 4px) scale(.93); } 32% { transform:translate(-25px, -25px) scale(1.07); } 42%, 50% { transform:translate(-19px, -19px) scale(1); } 66% { transform:translate(3px, 3px) scale(.94); } }
+  @keyframes ptrb { 0%, 76%, 100% { transform:translate(0, 0) scale(1); } 10% { transform:translate(-4px, -4px) scale(.93); } 32% { transform:translate(25px, 25px) scale(1.07); } 42%, 50% { transform:translate(19px, 19px) scale(1); } 66% { transform:translate(-3px, -3px) scale(.94); } }
+  @keyframes ptrc { 0% { transform:rotate(0) scale(1); } 10% { transform:rotate(-14deg) scale(.76); } 32% { transform:rotate(102deg) scale(1.42); } 42%, 50% { transform:rotate(90deg) scale(1.25); } 66% { transform:rotate(187deg) scale(.8); } 76%, 100% { transform:rotate(180deg) scale(1); } }
+  @keyframes ptrd { 0% { transform:rotate(0) scale(1); } 10% { transform:rotate(-22deg) scale(.58); } 32% { transform:rotate(194deg) scale(1.85); } 42%, 50% { transform:rotate(180deg) scale(1.5); } 66% { transform:rotate(370deg) scale(.72); } 76%, 100% { transform:rotate(360deg) scale(1); } }
+  /* 닫힐 때: 살짝 부풀었다가 가운데로 빨려 들어가며 사라짐 (조각마다 차례로) */
+  #ptr.out { transition:transform .4s cubic-bezier(.22,1,.36,1), opacity .2s ease-in .22s; }
+  #ptr.out svg > * { animation:ptrout .38s cubic-bezier(.5,0,.7,.1) both; }
+  #ptr.out .po { transform-origin:81.5% 81.5%; animation-delay:.05s; } #ptr.out .pt { transform-origin:18.5% 18.5%; animation-delay:.08s; }
+  #ptr.out .pl { animation-delay:.03s; } #ptr.out .pw { animation-delay:.11s; }
+  @keyframes ptrout { 0% { transform:scale(1) rotate(0); opacity:1; } 26% { transform:scale(1.3) rotate(-16deg); opacity:1; } 100% { transform:scale(0) rotate(170deg); opacity:0; } }
   .ptr-back { transition:transform .15s ease-out; }
   /* Cycle 탭: 반감기 구간별 '저점 대비 배수' — 가격 차트 자리를 통째로 바꿔 보여 줌 */
   #cyc { display:none; flex:1; flex-direction:column; min-height:0; }
@@ -325,7 +329,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-h";
+const BUILD = "1207-i";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2090,13 +2094,16 @@ requestAnimationFrame(render);
   const P = c => el.querySelector("." + c), pw = P("pw"), po = P("po"), pt = P("pt"), pl = P("pl"), pp = P("pp");
   const parts = () => [...document.querySelectorAll("body > .tabs, body > .stat, body > .head, body > #wrap, body > #cyc")];
   const HOLD = 64, TRIG = 64;                              // 놓았을 때 머무는 높이 · 새로 고침이 되는 당김 길이
-  const seg = (p, a, b) => { const t = Math.min(1, Math.max(0, (p - a) / (b - a))); return 1 - (1 - t) ** 3; };
-  const pose = p => {                                      // 당긴 정도(0~1)에 따라 조각이 생기는 모습
-    let t = seg(p, 0, .4); pw.style.transform = `scale(${t})`; pw.style.opacity = t;
-    t = seg(p, .15, .65); po.style.transform = `translate(${-16 * (1 - t)}px, ${-16 * (1 - t)}px) scale(${.5 + .5 * t})`; po.style.opacity = t;
-    t = seg(p, .3, .8); pt.style.transform = `translate(${16 * (1 - t)}px, ${16 * (1 - t)}px) scale(${.5 + .5 * t})`; pt.style.opacity = t;
-    t = seg(p, .55, .95); pl.style.transform = `scale(${t}) rotate(${-120 * (1 - t)}deg)`; pl.style.opacity = t;
-    t = seg(p, .62, 1); pp.style.transform = `scale(${t}) rotate(${120 * (1 - t)}deg)`; pp.style.opacity = t;
+  // 조각마다 문턱(당긴 정도)이 있어, 넘는 순간 그 조각이 튕기며 나타나고 되돌아가면 쏙 들어감
+  const STEPS = [[pw, .1, "scale(0) rotate(-90deg)"], [po, .28, "translate(-18px, -18px) scale(.2)"], [pt, .46, "translate(18px, 18px) scale(.2)"], [pl, .64, "scale(0) rotate(-160deg)"], [pp, .82, "scale(0) rotate(160deg)"]];
+  let armed = false;
+  const pose = p => {
+    for (const [n, th, off] of STEPS) {
+      const on = p >= th; if (n._on === on) continue; n._on = on;
+      n.style.transition = on ? "transform .38s cubic-bezier(.3,1.9,.45,1), opacity .1s" : "transform .16s cubic-bezier(.5,0,1,.6), opacity .16s";
+      n.style.transform = on ? "" : off; n.style.opacity = on ? 1 : 0;
+    }
+    const a = p >= 1; if (a !== armed) { armed = a; el.classList.remove("arm"); if (a) { void el.offsetWidth; el.classList.add("arm"); } }
   };
   let y0 = null, x0 = 0, d = 0, busy = false;
   const set = (v, anim) => {
@@ -2104,7 +2111,7 @@ requestAnimationFrame(render);
     const top = parseFloat(getComputedStyle(document.body).paddingTop) || 0, p = Math.min(v / TRIG, 1);
     for (const n of parts()) { n.classList.toggle("ptr-back", !!anim); n.style.transform = v ? `translateY(${v}px)` : ""; }
     el.style.transition = anim ? "transform .15s ease-out, opacity .15s" : "";
-    el.style.transform = `translateY(${top + Math.max(v / 2 - 9, 4)}px) scale(${p >= 1 ? 1.08 : 1})`;
+    el.style.transform = `translateY(${top + Math.max(v / 2 - 9, 4)}px) `;
     el.style.opacity = Math.min(1, v / 24); pose(p);
   };
   addEventListener("touchstart", e => {
@@ -2118,7 +2125,7 @@ requestAnimationFrame(render);
     if (e.touches.length !== 1 || (d === 0 && Math.abs(t.clientX - x0) > Math.max(24, dy))) { y0 = null; set(0, true); return; }   // 옆으로 끌면 취소
     set(dy <= 0 ? 0 : Math.min(150, dy * 0.55));           // 끌수록 조금씩 덜 따라옴
   }, { passive: true });
-  const loading = () => { set(HOLD, true); for (const n of [pw, po, pt, pl, pp]) n.style.transform = n.style.opacity = ""; el.style.opacity = 1; el.classList.add("spin"); };
+  const loading = () => { set(HOLD, true); for (const n of [pw, po, pt, pl, pp]) n.style.transition = n.style.transform = n.style.opacity = ""; el.style.opacity = 1; el.classList.remove("arm"); el.classList.add("spin"); };
   const end = () => {
     if (y0 == null) return; y0 = null;
     if (d >= TRIG) {
@@ -2132,13 +2139,13 @@ requestAnimationFrame(render);
   // 새로 불러온 직후: 내려온 화면 + 아이콘 그대로 시작 → 차트가 준비되면 화면이 올라가며 닫힘
   let again = false; try { again = sessionStorage.getItem("ptr") === "1"; sessionStorage.removeItem("ptr"); } catch (e) {}
   if (again) {
-    busy = true; set(HOLD, false); for (const n of [pw, po, pt, pl, pp]) n.style.transform = n.style.opacity = ""; el.style.opacity = 1; el.classList.add("spin");
+    busy = true; armed = true; set(HOLD, false); for (const n of [pw, po, pt, pl, pp]) n.style.transition = n.style.transform = n.style.opacity = ""; el.style.opacity = 1; el.classList.add("spin");
     const t0 = performance.now();
     const close = () => {
       el.classList.remove("spin"); void el.offsetWidth; el.classList.add("out");
       el.style.transition = ""; el.style.transform = el.style.transform.replace(/translateY\(([-\d.]+)px\)/, (m, v) => `translateY(${v - 14}px)`); el.style.opacity = 0;
       for (const n of parts()) { n.classList.remove("ptr-back"); n.style.transition = "transform .4s cubic-bezier(.22,1,.36,1)"; n.style.transform = ""; }
-      setTimeout(() => { for (const n of parts()) n.style.transition = ""; el.classList.remove("out"); d = 0; busy = false; if (typeof resize === "function") resize(); }, 470);
+      setTimeout(() => { for (const n of parts()) n.style.transition = ""; pose(0); el.classList.remove("out"); d = 0; busy = false; if (typeof resize === "function") resize(); }, 470);
     };
     const wait = () => {
       const dt = performance.now() - t0, ready = cfg.cyc || (charts[cfg.sym] && charts[cfg.sym].candles.length > 0);
