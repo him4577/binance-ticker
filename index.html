@@ -377,7 +377,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1208-C";
+const BUILD = "1208-D";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2291,12 +2291,13 @@ for (const el of [cedA, cedB]) {                          // 칸 위에서 휠 �
   el.addEventListener("input", liveApply);
 }
 let cedBackup = null;
-// Match: 지금 화면의 흐름과 가장 닮은 과거 구간을 찾아 날짜(와 봉 단위)를 맞춤
-//   · 세 가지를 같이 봄: 큰 흐름(화면의 4배 길이) + 화면에 보이는 구간 + 맨 끝 1/3(가장 최근의 세부 움직임)
-//   · 같은 모양이 더 짧거나 긴 시간에 걸쳐 만들어졌을 수도 있으므로, 과거 쪽은 다른 봉 단위(1/5배~5배 길이)로도 맞춰 봄
-//     → 그렇게 찾았으면 아래 차트를 그 봉 단위로 보여 줌 (제목의 PAST 옆에 봉 단위 표시)
-//   · 닮음 = 종가(로그) 모양의 상관 − 움직임 크기 차이. 지금 구간과 겹치는 최근 구간은 뺌
-//   · 비교는 구간이 12봉 이상 되는 가장 큰 봉으로. 1h·4h 는 2019년부터의 봉을 처음 한 번만 조금씩 받아 기기에 저장해 두고 전체 과거에서 찾음
+// Match: 지금과 가장 닮은 과거 구간을 찾아 날짜(와 봉 단위)를 맞춤. 사람이 찾는 순서 그대로 큰 그림 → 세부:
+//   1) 큰 그림: 최근 10주의 흐름(주 단위 10점 + 일 단위 70점: 크게 오르내린 구간까지)이 닮은 시기를 2019년부터 전부 훑어 3곳 고름
+//      · 사이클에서의 위치(최근 1년 고점~저점 사이 어디쯤인지)가 비슷한 시기를 우선 — 바닥을 다지는 구간은 바닥을 다지던 구간과
+//      · 최근 1년은 후보에서 뺌 (바로 얼마 전을 들고 오지 않게)
+//   2) 세부: 그 3곳 주변(앞뒤 최대 2주)에서, 지금 화면에 보이는 구간·그 4배 길이·맨 끝 1/3 이 가장 닮은 자리를 찾음
+//      · 같은 모양이 더 짧거나 긴 시간에 만들어졌을 수도 있으므로 다른 봉 단위(1/5배~5배 길이)로도 맞춰 봄 → 그렇게 찾았으면 아래 차트를 그 봉 단위로 (제목 PAST 옆에 표시)
+//   닮음 = 종가(로그) 모양의 상관 − 움직임 크기 차이. 요청: 4시간봉 2019년~ 은 처음 한 번만 받아 기기에 저장, 세부 단계는 후보 주변 구간만 (받은 건 저장)
 const DEEP_T0 = Date.UTC(2019, 8, 8), deep = {};
 const matchTfFor = D => { for (const k of ["4h", "1h", "15m", "5m", "1m"]) if (D / BASE_MS[k] >= 12) return k; return "1m"; };
 function matchSpan() {
@@ -2304,10 +2305,6 @@ function matchSpan() {
   const ch = cur(), ms = INTERVALS[cfg.interval]; return [map.t0, Math.min(map.t0 + map.view * ms, ch.candles[ch.candles.length - 1][0] + ms)];
 }
 const matchScales = () => { const ms = INTERVALS[cfg.interval]; return Object.keys(INTERVALS).map(k => [k, INTERVALS[k] / ms]).filter(x => x[1] > 0.19 && x[1] < 5.01); };
-function matchTfs() {                                      // 이번 찾기에 쓰이는 봉 종류
-  const sp = matchSpan(); if (!sp) return [];
-  return [...new Set(matchScales().map(x => matchTfFor((sp[1] - sp[0]) * x[1])))];
-}
 async function deepLoad(sym, tf, onp) {                    // 1000봉 구간 4개씩 차례로 (받은 구간은 기기에 저장 → 다음부터는 새 봉만)
   const key = sym + "|" + tf; if (deep[key] && Date.now() - deep[key][0] < 3600e3) return deep[key][1];
   const size = 1000 * BASE_MS[tf], now = Date.now(), wins = [], out = [];
@@ -2318,59 +2315,86 @@ async function deepLoad(sym, tf, onp) {                    // 1000봉 구간 4�
   }
   deep[key] = [now, out]; return out;
 }
+const matchMk = (rows, tf) => ({ t: rows.map(r => r[0]), lc: Float64Array.from(rows, r => Math.log(r[4])), bm: BASE_MS[tf] });
 function matchRows(cd, tf) {                               // 그 코인의 tf 봉: 먼 과거(받아 둔 게 있으면) + 저장해 둔 최근 봉
   const h = [...cd.hist[tf].values()].sort((a, b) => a[0] - b[0]), d = deep[cd.sym + "|" + tf];
-  const rows = d && d[1].length ? d[1].filter(r => r[0] < (h.length ? h[0][0] : Infinity)).concat(h) : h;
-  return { t: rows.map(r => r[0]), lc: Float64Array.from(rows, r => Math.log(r[4])), bm: BASE_MS[tf] };
+  return matchMk(d && d[1].length ? d[1].filter(r => r[0] < (h.length ? h[0][0] : Infinity)).concat(h) : h, tf);
 }
-function pastMatch() {
+async function pastMatch(onp) {
   const ch = cur(), src = ch.cloud, dst = (cfg.cmpOther ? other() : ch).cloud, sp = matchSpan(); if (!sp || !src || !dst || !src.hist || !dst.hist) return null;
-  const [t0, end] = sp, D = end - t0, cache = {}, get = (cd, tf) => cache[cd.sym + tf] || (cache[cd.sym + tf] = matchRows(cd, tf));
-  // 길이 W 인 구간을 n 점으로: 끝 봉에서 몇 봉 앞인지
-  const offs = (W, bm, n) => { const b = Math.max(1, W / bm - 1), o = new Int32Array(n); for (let q = 0; q < n; q++) o[q] = Math.round((n - 1 - q) * b / (n - 1)); return o; };
-  const PARTS = [[1, 32, 0.45], [4, 32, 0.30], [1 / 3, 16, 0.25]];      // [화면 길이의 몇 배, 점 수, 비중]: 화면 · 큰 흐름 · 맨 끝 세부
-  // 지금 쪽
-  const N = get(src, matchTfFor(D)); let jn = N.t.length - 1; while (jn >= 0 && N.t[jn] + N.bm > end) jn--;
+  const [t0, end] = sp, D = end - t0, DAY = 864e5;
+  await deepLoad(dst.sym, "4h", f => onp(f * 0.6));
+  const M = matchRows(dst, "4h"), S = src === dst ? M : matchRows(src, "4h"), bm = M.bm;
+  const idxAt = (R, T) => { let lo = 0, hi = R.t.length - 1, b = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (R.t[m] + R.bm <= T) { b = m; lo = m + 1; } else hi = m - 1; } return b; };   // T 까지 닫힌 마지막 봉
+  // ---- 1) 큰 그림 (4시간봉으로: 일 단위 70점 = 6봉 간격, 주 단위 10점 = 42봉 간격)
+  const vec = (R, jj, n, stp) => {
+    const x = new Float64Array(n); let m = 0, v = 0; for (let q = 0; q < n; q++) { x[q] = R.lc[jj - (n - 1 - q) * stp]; m += x[q]; } m /= n;
+    for (let q = 0; q < n; q++) { x[q] -= m; v += x[q] * x[q]; } const sd = Math.sqrt(v / n) || 1e-12; for (let q = 0; q < n; q++) x[q] /= sd; return [x, sd];
+  };
+  const cor = (R, jj, x, n, stp) => {
+    let m = 0, v = 0, c = 0; for (let q = 0; q < n; q++) m += R.lc[jj - (n - 1 - q) * stp]; m /= n;
+    for (let q = 0; q < n; q++) { const a = R.lc[jj - (n - 1 - q) * stp] - m; v += a * a; c += a * x[q]; } const sd = Math.sqrt(v / n) || 1e-12; return [c / (n * sd), sd];
+  };
+  const posOf = (R, jj) => { let lo = Infinity, hi = -Infinity; for (let q = Math.max(0, jj - 2190); q <= jj; q++) { const a = R.lc[q]; if (a < lo) lo = a; if (a > hi) hi = a; } return hi > lo ? (R.lc[jj] - lo) / (hi - lo) : 0.5; };   // 최근 1년 범위에서의 위치 0~1
+  const js = idxAt(S, end); if (js < 420) return null;
+  const [xd, sdd] = vec(S, js, 70, 6), [xw] = vec(S, js, 10, 42), pn = posOf(S, js), cands = [];
+  for (let jj = 960; jj < M.t.length; jj++) {
+    if (M.t[jj] + bm > end - 365 * DAY) break;
+    if (M.t[jj] - M.t[jj - 414] !== 414 * bm) continue;
+    const [cd, sd] = cor(M, jj, xd, 70, 6), cw = cor(M, jj, xw, 10, 42)[0], base = 0.5 * cd + 0.5 * cw - 0.05 * Math.abs(Math.log(sd / sdd));
+    if (base > 0.3) cands.push([base - 0.25 * Math.abs(posOf(M, jj) - pn), jj]);
+  }
+  cands.sort((a, b) => b[0] - a[0]);
+  const top = []; for (const c of cands) { if (top.every(o => Math.abs(M.t[o[1]] - M.t[c[1]]) >= 30 * DAY)) top.push(c); if (top.length === 3) break; }
+  if (!top.length) return null;
+  // ---- 2) 세부: 후보 주변에서 화면 구간이 가장 닮은 자리
+  const tfD = matchTfFor(D), N = tfD === "4h" ? S : matchRows(src, tfD), fb = N.bm, jn = idxAt(N, end);
+  const offs = (W, b, n) => { const k = Math.max(1, W / b - 1), o = new Int32Array(n); for (let q = 0; q < n; q++) o[q] = Math.round((n - 1 - q) * k / (n - 1)); return o; };
+  const PARTS = [[1, 32, 0.45], [4, 32, 0.30], [1 / 3, 16, 0.25]];      // [화면 길이의 몇 배, 점 수, 비중]: 화면 · 그 앞 흐름 · 맨 끝 세부
   const nowV = PARTS.map(([f, n]) => {
-    const o = offs(D * f, N.bm, n); if (jn - o[0] < 0) return null;
+    const o = offs(D * f, fb, n); if (jn - o[0] < 0) return null;
     const x = new Float64Array(n); let m = 0, v = 0; for (let q = 0; q < n; q++) { x[q] = N.lc[jn - o[q]]; m += x[q]; } m /= n;
     for (let q = 0; q < n; q++) { x[q] -= m; v += x[q] * x[q]; } const sd = Math.sqrt(v / n) || 1e-12; for (let q = 0; q < n; q++) x[q] /= sd;
     return [x, sd];
   });
-  if (!nowV[0]) return null;
-  let best = null;
-  for (const [iv2, sc] of matchScales()) {
-    const W = D * sc, P = get(dst, matchTfFor(W)), bm = P.bm, lc = P.lc, t = P.t;
-    const parts = PARTS.map(([f, n, w], k) => nowV[k] && [offs(W * f, bm, n), nowV[k][0], n, w, nowV[k][1]]).filter(Boolean);
-    const wsum = parts.reduce((a, p) => a + p[3], 0), back = Math.max(...parts.map(p => p[0][0]));
-    for (let j = back; j < t.length; j++) {
-      if (t[j] + bm > t0 - Math.max(D, W)) break;               // 지금 구간 바로 앞까지는 후보에서 뺌
-      if (t[j] - t[j - back] !== back * bm) continue;           // 중간에 빈 봉이 있는 구간은 건너뜀
-      let score = 0;
-      for (let k = 0; k < parts.length; k++) {
-        const [o, x, n, w, sdn] = parts[k]; let m = 0, v = 0, c = 0;
-        for (let q = 0; q < n; q++) m += lc[j - o[q]]; m /= n;
-        for (let q = 0; q < n; q++) { const a = lc[j - o[q]] - m; v += a * a; c += a * x[q]; }
-        const sd = Math.sqrt(v / n) || 1e-12; score += w / wsum * c / (n * sd);
-        if (!k) score -= 0.1 * Math.abs(Math.log(sd / sdn));
+  if (jn < 0 || !nowV[0]) return null;
+  const R = Math.min(14 * DAY, 1500 * fb); let best = null;
+  for (let ci = 0; ci < top.length; ci++) {
+    const Tc = M.t[top[ci][1]] + bm;
+    const P = tfD === "4h" ? M : matchMk(await fetchRange(dst.sym, tfD, Tc - 2 * R, Tc + R), tfD), lc = P.lc, t = P.t;
+    onp(0.6 + 0.4 * (ci + 1) / top.length);
+    let j0 = 0; while (j0 < t.length && t[j0] + fb < Tc - R) j0++;
+    let loc = null;
+    for (const [iv2, sc] of matchScales()) {
+      const W = D * sc, parts = PARTS.map(([f, n, w], k) => nowV[k] && [offs(W * f, fb, n), nowV[k][0], n, w, nowV[k][1]]).filter((p, k) => p && (!k || p[0][0] <= j0));
+      if (!parts.length || parts[0][2] !== 32 || parts[0][0][0] < 7 || parts[0][0][0] > j0) continue;     // 화면 구간이 8봉도 안 되거나 앞쪽 봉이 모자라면 그 배율은 건너뜀
+      const wsum = parts.reduce((a, p) => a + p[3], 0), back = Math.max(...parts.map(p => p[0][0]));
+      for (let j = Math.max(j0, back); j < t.length && t[j] + fb <= Tc + R; j++) {
+        if (t[j] - t[j - back] !== back * fb) continue;
+        let score = 0;
+        for (let k = 0; k < parts.length; k++) {
+          const [o, x, n, w, sdn] = parts[k]; let m = 0, v = 0, c = 0;
+          for (let q = 0; q < n; q++) m += lc[j - o[q]]; m /= n;
+          for (let q = 0; q < n; q++) { const a = lc[j - o[q]] - m; v += a * a; c += a * x[q]; }
+          const sd = Math.sqrt(v / n) || 1e-12; score += w / wsum * c / (n * sd);
+          if (!k) score -= 0.1 * Math.abs(Math.log(sd / sdn));
+        }
+        if (!loc || score > loc[0]) loc = [score, t[j] + fb, iv2, sc];
       }
-      if (!best || score > best[2]) best = [N.t[jn] + N.bm, t[j] + bm, score, iv2, sc];
     }
+    if (loc) { const fin = 0.5 * top[ci][0] + 0.5 * loc[0]; if (!best || fin > best[2]) best = [N.t[jn] + fb, loc[1], fin, loc[2], loc[3], top[ci][0], loc[0]]; }
   }
-  return best;                                              // [지금 구간 끝, 닮은 과거 구간 끝, 점수, 아래 차트 봉 단위, 길이 배수]
+  return best;                                              // [지금 구간 끝, 닮은 과거 구간 끝, 점수, 아래 차트 봉 단위, 길이 배수, 큰 그림 점수, 세부 점수]
 }
 const cedMatch = document.getElementById("ced-match"), cedReset = document.getElementById("ced-reset");
 const cedPaint = () => cedReset.classList.toggle("dis", !cfg.cmpPrev);
 cedMatch.onclick = async () => {
   if (cedMatch.busy) return;
-  const tfs = matchTfs().filter(tf => tf === "1h" || tf === "4h");
-  if (tfs.length) {                                         // 먼 과거 봉 준비 (버튼에 진행률만 표시). 못 받으면 저장해 둔 범위에서만 찾음
-    cedMatch.busy = true;
-    try { for (let q = 0; q < tfs.length; q++) await deepLoad((cfg.cmpOther ? other() : cur()).sym, tfs[q], f => { cedMatch.textContent = Math.min(99, Math.round((q + f) / tfs.length * 100)) + "%"; }); } catch (e) {}
-    cedMatch.busy = false; cedMatch.textContent = "Match";
-    if (!ced.classList.contains("on")) return;              // 받는 동안 창을 닫았으면 날짜는 건드리지 않음
-  }
-  const r = pastMatch(); if (!r) { cedMatch.classList.add("dis"); setTimeout(() => cedMatch.classList.remove("dis"), 500); return; }
+  cedMatch.busy = true; let r = null;                       // 봉을 받는 동안은 버튼에 진행률만 표시
+  try { r = await pastMatch(f => { cedMatch.textContent = Math.min(99, Math.round(f * 100)) + "%"; }); } catch (e) {}
+  cedMatch.busy = false; cedMatch.textContent = "Match";
+  if (!ced.classList.contains("on")) return;                // 받는 동안 창을 닫았으면 날짜는 건드리지 않음
+  if (!r) { cedMatch.classList.add("dis"); setTimeout(() => cedMatch.classList.remove("dis"), 500); return; }
   if (!cfg.cmpPrev) cfg.cmpPrev = [cfg.cmpA, cfg.cmpB, cfg.cmpK || null];   // 처음 추천 받기 전의 내 날짜를 기억 → Reset 으로 되돌림
   cfg.cmpK = r[3] === cfg.interval ? null : [cfg.interval, r[3]];
   cedA.value = toField(fmtLocal(r[0])); cedB.value = toField(fmtLocal(r[1])); liveApply(); save(); cedPaint();
