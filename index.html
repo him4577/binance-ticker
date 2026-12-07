@@ -366,7 +366,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-P";
+const BUILD = "1207-Q";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1476,13 +1476,13 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   if (fcS) {
     // 띠의 가로 자리 = 그 시각에 끝나는 봉이 놓일 자리 (차트를 왼쪽으로 밀어 오른쪽을 비웠을 때, 옅은 세로 점선과 함께)
     //  그 자리가 화면 밖이면(평소) 가격 칸 바로 왼쪽 끝에 붙여 둠. 어느 쪽이든 지금 봉보다 오른쪽이라 봉을 가리지 않음
-    const lkT = ch.candles[n - 1][0], lx = (n - 1 - start + slot0) * step + step / 2 + dx, fx0 = Math.round(lx + ((fcT - lkT) / ms - 1) * step), fx = fx0 <= pw - 4 ? fx0 : Math.min(Math.round(lx), pw - 4), hw = fx0 <= pw - 4 ? 3 : Math.max(3, Math.ceil(body / 2) + 3);   // 평소: 지금 봉 자리에, 봉보다 조금 넓게 봉 뒤로
+    const lkT = ch.candles[n - 1][0], lx = (n - 1 - start + slot0) * step + step / 2 + dx, fx0 = Math.round(lx + ((fcT - lkT) / ms - 1) * step), fx = Math.min(fx0, pw - 4), hw = 3;   // 자리는 한 가지 규칙: 예측 시각의 자리, 그 자리가 화면 밖이면 오른쪽 끝. 폭은 항상 같음
     const cl = v => Math.min(Math.max(y(v), top), bot), [co, ci] = FC_COL[fcS[0]];
     if (fx0 <= pw - 4) line(fx, top, fx, bot, GRID, [2, 3]);
     rect(fx - hw + 1, cl(fcS[4]), fx + hw, cl(fcS[1]), co); rect(fx - hw + 1, cl(fcS[3]), fx + hw, cl(fcS[2]), ci);
     const m = Math.max(1, (fcT - Date.now()) / 60000), r1 = v => v < 9.95 ? +v.toFixed(1) : Math.round(v);
     const t = m < 59.5 ? Math.round(m) + "m" : m < 47.5 * 60 ? r1(m / 60) + "h" : m < 13.5 * 1440 ? r1(m / 1440) + "d" : r1(m / 10080) + "w";
-    ctx.font = FONT.replace("500 11px", "600 9px"); text(t, Math.min(fx + hw + 8, pw - 1), Math.max(cl(fcS[4]) - 2, top + 8), fcS[0] > 0 ? UP : fcS[0] < 0 ? DN : DIM, "right", "bottom"); ctx.font = FONT;
+    ctx.font = FONT.replace("500 11px", "600 9px"); text(t, fx + 3, Math.max(cl(fcS[4]) - 2, top + 8), fcS[0] > 0 ? UP : fcS[0] < 0 ? DN : DIM, "right", "bottom"); ctx.font = FONT;
   }
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
   const vs = vSlots(t0, view, ms, pw);
