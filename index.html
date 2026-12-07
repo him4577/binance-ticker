@@ -154,6 +154,7 @@
   #pos-card .po { border-top:1px solid #2b3139; padding-top:9px; display:grid; grid-template-columns:1fr auto; gap:3px 8px; font-size:12.5px; }
   #pos-card .po b { font-weight:600; } #pos-card .po span { text-align:right; } #pos-card .po em { margin:0; font-size:12px; }
   #pos-card .none { color:var(--dim); text-align:center; padding:14px 0; }
+  #pos-card .pa { display:flex; justify-content:space-between; border-bottom:1px solid #2b3139; padding-bottom:10px; } #pos-card .pa b { font-size:15px; font-weight:600; }
   /* 당겨서 새로 고침 (휴대폰): 화면 전체가 손가락을 따라 내려오고, 위에 드러난 빈 곳에 새로 고침 표시 */
   #ptr { position:fixed; left:50%; top:0; width:18px; height:18px; margin-left:-9px; opacity:0; z-index:60; pointer-events:none; }
   #ptr svg { width:100%; height:100%; display:block; overflow:visible; }
@@ -365,7 +366,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-H";
+const BUILD = "1207-I";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1265,10 +1266,10 @@ function draw() {
 const LIQ = "#ff8a3d", POS_FONT = FONT.replace("500 11px", "600 10px"), MMR = { BTCUSDT: 0.004, ETHUSDT: 0.005 };   // 유지증거금률: 바이낸스 첫 구간
 // ---- 바이낸스 API: 내 포지션·스탑 자동 표시 (읽기 전용 키) ----
 //  키는 이 브라우저 안(localStorage "bticker_api")에만 저장하고 바이낸스로만 보냄
-//  가져오는 것은 딱 두 가지: 포지션(한 번) + 포지션이 있는 코인의 스탑·조건 주문(코인당 한 번). 그 밖의 계정 정보는 안 가져옴
+//  가져오는 것: 포지션(매번) + 포지션이 있는 코인의 스탑·조건 주문(코인당 한 번) + 잔고(30초마다·바뀔 때) + 오늘 손익 내역(5분마다·바뀔 때, 새로 생긴 것만)
 //  계정 실시간 알림(웹소켓)이 붙어 있으면 포지션·주문이 바뀌는 순간에 다시 조회하고 평소엔 30초마다 확인만, 안 붙으면 5초마다 조회. 화면이 안 보이면 쉼
 //  키·권한·IP 문제로 거절되면 키를 다시 넣기 전까지 요청을 멈춤 (틀린 요청을 반복하지 않게)
-const api = { k: "", s: "", pos: null, ord: {}, st: "", next: 0, busy: false, again: false, off: 0 };
+const api = { k: "", s: "", pos: null, ord: {}, acc: null, inc: null, accAt: 0, incAt: 0, incLast: 0, incHot: 0, st: "", next: 0, busy: false, again: false, off: 0 };
 try { const a = JSON.parse(localStorage.getItem("bticker_api") || "null"); if (a && a.k && a.s) { api.k = a.k; api.s = a.s; } } catch (e) {}
 const API_ST = { ok: "Connected", live: "Live", key: "Key error", err: "Error", net: "Offline" };
 const API_URL = "https://fapi.binance.com", us = { ws: null, at: 0, next: 0, ok: false, t: 0, hid: 0 };   // us = 계정 실시간 알림
@@ -1285,11 +1286,11 @@ function apiParse(list) {                                 // 포지션 목록 �
     if (P[it.symbol] && P[it.symbol].n >= n) continue;      // 양방향(헤지) 모드로 롱·숏이 다 있으면 큰 쪽만
     const lev = +it.leverage || (im > 0 ? Math.round(n / im) : 0);
     const usdt = +it.initialMargin || +it.positionInitialMargin || +it.isolatedMargin || +it.isolatedWallet || (lev > 0 ? n / lev : 0);
-    P[it.symbol] = { side: amt > 0 ? "L" : "S", entry: +it.entryPrice, qty: Math.abs(amt), usdt, liq: +it.liquidationPrice || 0, n, lev, iso: +it.isolatedWallet > 0 || +it.isolatedMargin > 0, api: true };
+    P[it.symbol] = { side: amt > 0 ? "L" : "S", entry: +it.entryPrice, qty: Math.abs(amt), usdt, liq: +it.liquidationPrice || 0, n, lev, iso: +it.isolatedWallet > 0 || +it.isolatedMargin > 0, up: +it.unRealizedProfit || 0, api: true };
   }
   return P;
 }
-const ALGO = { STOP_MARKET: ["SL Market", "Stop Market"], TAKE_PROFIT_MARKET: ["TP Market", "Take Profit Market"], STOP: ["SL Limit", "Stop Limit"], TAKE_PROFIT: ["TP Limit", "Take Profit Limit"], TRAILING_STOP_MARKET: ["Trailing", "Trailing Stop"] };
+const ALGO = { STOP_MARKET: ["SL", "Stop Market"], TAKE_PROFIT_MARKET: ["TP", "Take Profit Market"], STOP: ["SL·L", "Stop Limit"], TAKE_PROFIT: ["TP·L", "Take Profit Limit"], TRAILING_STOP_MARKET: ["TS", "Trailing Stop"] };   // [차트 표(짧게), 창]
 function apiOrders(list, sym, p) {                        // 스탑·조건 주문 목록 → [{ lb(차트 표), name(창), buy, qty, trig(발동가), mark(마크 가격 기준), ge(이상에서 발동) }]
   const out = [];
   for (const o of list) {
@@ -1307,6 +1308,23 @@ async function apiGet(path, extra) {                      // 서명한 조회 �
   if (r.status === 429 || r.status === 418) restUntil = Math.max(restUntil, Date.now() + Math.max((+r.headers.get("retry-after") || 0) * 1000, 60e3) + 5000);
   return { r, j: await r.json().catch(() => null) };
 }
+// 오늘(UTC 0시부터) 실현 손익 = 실현손익 + 수수료 + 펀딩비 (USDT 기준). 처음엔 오늘 치 전부, 그다음부터는 마지막으로 받은 시각 이후에 새로 생긴 것만 받아 더함
+const INC_T = { REALIZED_PNL: 1, COMMISSION: 1, FUNDING_FEE: 1 }, INC_A = { USDT: 1, USDC: 1, FDUSD: 1, BNFCR: 1 }, INC_TR = { TRANSFER: 1, INTERNAL_TRANSFER: 1 };
+async function apiIncome(k0) {
+  const day = Math.floor((Date.now() + api.off) / 864e5) * 864e5;
+  let I = api.inc; if (!I || I.day !== day) I = { day, sum: 0, tr: 0, seen: new Set(), last: day, ok: false };
+  for (let page = 0; page < 3; page++) {
+    const { r, j } = await apiGet("/fapi/v1/income", `startTime=${I.last}&limit=1000&`); if (!r.ok || !Array.isArray(j)) return;
+    for (const it of j) {
+      const id = it.incomeType + "|" + it.tranId + "|" + it.tradeId, v = +it.income; if (I.seen.has(id)) continue; I.seen.add(id);
+      if (+it.time > I.last) I.last = +it.time;
+      if (!INC_A[it.asset] || !(v === v)) continue;
+      if (INC_T[it.incomeType]) I.sum += v; else if (INC_TR[it.incomeType]) I.tr += v;
+    }
+    if (j.length < 1000) { I.ok = true; break; }
+  }
+  if (k0 === api.k) api.inc = I;
+}
 async function apiPoll() {
   if (!api.k || api.busy || document.hidden || Date.now() < api.next || Date.now() < restUntil) return;
   api.busy = true; api.again = false; const k0 = api.k; let st = api.st, wait = us.ok ? 30e3 : 5e3, pos = api.pos, ord = api.ord;
@@ -1320,6 +1338,17 @@ async function apiPoll() {
         try { const o = await apiGet("/fapi/v1/openAlgoOrders", `symbol=${sy}&`); if (o.r.ok && Array.isArray(o.j)) o2[sy] = apiOrders(o.j, sy, pos[sy]); } catch (e) {}
       }
       ord = o2;
+      const now = Date.now();
+      if (now >= api.accAt) try {                           // 잔고: 지갑 잔고 + (이 앱이 안 보여 주는 다른 코인의 미실현 손익). 보여 주는 코인의 손익은 실시간 가격으로 더함
+        const a = await apiGet("/fapi/v3/account", ""), A = a.j;
+        if (a.r.ok && A && A.totalWalletBalance != null && k0 === api.k) {
+          let own = 0; for (const q of A.positions || []) if (SYMS.includes(q.symbol)) own += +q.unrealizedProfit || 0;
+          api.acc = { wallet: +A.totalWalletBalance, other: (+A.totalUnrealizedProfit || 0) - own }; api.accAt = now + 30e3;
+        }
+      } catch (e) {}
+      if (now >= api.incAt || (api.inc && api.inc.day !== Math.floor((now + api.off) / 864e5) * 864e5)) try {
+        api.incLast = now; api.incAt = now + (api.incHot-- > 0 ? 30e3 : 300e3); await apiIncome(k0);
+      } catch (e) {}
     }
     else if (code === -1021) { const t = await (await fetch(API_URL + "/fapi/v1/time")).json(); api.off = t.serverTime - Date.now(); wait = 2000; }   // 시계 차이 → 서버 시각에 맞춰 다시
     else if (r.status === 401 || r.status === 403 || code === -2014 || code === -2015 || code === -1022) { st = "key"; pos = null; ord = {}; wait = Infinity; }
@@ -1329,7 +1358,10 @@ async function apiPoll() {
   if (k0 !== api.k) return;                               // 도중에 키가 바뀌었으면 버림
   api.pos = pos; api.ord = ord; api.st = st; api.next = api.again && wait < 60e3 ? 0 : Date.now() + wait; api.again = false; dirty = true; apiPaint(); paintButtons();
 }
-function apiNow() { if (api.busy) api.again = true; else { if (api.next !== Infinity) api.next = 0; apiPoll(); } }   // 지금 바로 다시 조회 (조회 중이면 끝나자마자 한 번 더)
+function apiNow(ev) {                                     // 지금 바로 다시 조회 (조회 중이면 끝나자마자 한 번 더). ev = 계정에 변화가 있었음 → 잔고·오늘 손익도 다시 (손익 내역은 20초에 한 번까지)
+  if (ev) { api.accAt = 0; api.incHot = 1; api.incAt = Math.min(api.incAt, api.incLast + 20e3); }
+  if (api.busy) api.again = true; else { if (api.next !== Infinity) api.next = 0; apiPoll(); }
+}
 // 계정 실시간 알림: 포지션·주문이 바뀌면 바이낸스가 알려 줌 → 그때 바로 다시 조회 (알림 내용은 쓰지 않고 '바뀌었다'는 신호로만 씀)
 function usStop() { const w = us.ws; us.ws = null; us.ok = false; clearTimeout(us.t); if (w) try { w.close(); } catch (e) {} }
 async function usTick() {                                 // 1초마다 불림: 끊겨 있으면 다시 붙이고(30초에 한 번까지), 30분마다 연장
@@ -1347,7 +1379,7 @@ async function usTick() {                                 // 1초마다 불림: 
     ws.onmessage = e => {
       if (us.ws !== ws) return;
       if (String(e.data).includes("listenKeyExpired")) { usStop(); us.next = 0; apiPaint(); return; }
-      clearTimeout(us.t); us.t = setTimeout(apiNow, 150);
+      clearTimeout(us.t); us.t = setTimeout(() => apiNow(true), 150);
     };
     ws.onclose = ws.onerror = () => { if (us.ws === ws) { us.ws = null; us.ok = false; apiPaint(); } };
   } catch (e) {}
@@ -1355,7 +1387,7 @@ async function usTick() {                                 // 1초마다 불림: 
 document.addEventListener("visibilitychange", () => {     // 다른 앱에 갔다 돌아오면: 바로 다시 조회, 오래 비웠으면 알림 연결도 새로
   if (document.hidden) { us.hid = Date.now(); return; }
   if (!api.k) return;
-  if (Date.now() - us.hid > 20e3) { usStop(); if (us.next !== Infinity) us.next = 0; }
+  if (Date.now() - us.hid > 20e3) { usStop(); if (us.next !== Infinity) us.next = 0; api.accAt = 0; }
   apiNow();
 });
 const apiLive = () => !!(api.k && api.pos);                // API 로 받은 포지션을 쓰는 중
@@ -2117,9 +2149,14 @@ document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
   };
   const cardPaint = () => {                               // 거래소 포지션 카드 + 스탑·조건 주문 (값은 전부 숫자·정해 둔 글자만 넣음)
     const live = apiLive(); man.style.display = live ? "none" : ""; card.style.display = live ? "" : "none"; if (!live) return;
-    const p = posOf(sym); let h = '<div class="none">No position</div>';
+    const p = posOf(sym), cl = v => v >= 0 ? "up" : "dn"; let h = '<div class="none">No position</div>', top = "";
+    if (api.acc) {                                        // 잔고(지갑 + 미실현 손익, 실시간 가격으로) · 오늘 실현 손익 (비율 = 오늘 시작 잔고 대비)
+      let mb = api.acc.wallet + api.acc.other; for (const sy of SYMS) { const q = api.pos[sy]; if (q) mb += +latest[sy] ? posPnl(q, +latest[sy]) : q.up; }
+      const I = api.inc && api.inc.ok ? api.inc : null, b0 = I ? api.acc.wallet - I.sum - I.tr : 0;
+      top = `<div class="pa"><span><em>Margin Balance (USDT)</em><b>${fmt(mb)}</b></span>` + (I ? `<span class="r"><em>Today's Realized PNL</em><b class="${cl(I.sum)}">${fmtU(I.sum)}${b0 > 0 ? ` (${fmtU(I.sum / b0 * 100)}%)` : ""}</b></span>` : "") + "</div>";
+    }
     if (p) {
-      const pnl = posPnl(p, +latest[sym] || p.entry), base = sym.replace("USDT", ""), cl = v => v >= 0 ? "up" : "dn", q3 = v => (+v).toFixed(3), liq = posLiq(sym, p), S = p.side === "S";
+      const pnl = posPnl(p, +latest[sym] || p.entry), base = sym.replace("USDT", ""), q3 = v => (+v).toFixed(3), liq = posLiq(sym, p), S = p.side === "S";
       h = `<div class="ph"><i class="${S ? "s" : "l"}">${S ? "S" : "L"}</i><b>${sym}</b><span>Perp</span><span>${p.iso ? "Isolated" : "Cross"}${p.lev ? " " + p.lev + "X" : ""}</span></div>`
         + `<div class="pp"><span><em>PNL (USDT)</em><b class="${cl(pnl)}">${fmtU(pnl)}</b></span><span class="r"><em>ROI</em><b class="${cl(pnl)}">${p.usdt > 0 ? fmtU(pnl / p.usdt * 100) + "%" : "–"}</b></span></div>`
         + `<div class="pg"><span><em>Size (${base})</em><b>${q3(p.qty)}</b></span><span class="r"><em>Margin (USDT)</em><b>${fmt(p.usdt)}</b></span><span><em>Entry Price</em><b>${fmt(p.entry)}</b></span><span class="r"><em>Liq.Price</em><b>${liq ? fmt(liq) : "–"}</b></span></div>`;
@@ -2128,7 +2165,7 @@ document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
         h += `<div class="po"><b class="${o.buy ? "up" : "dn"}">${o.name} / ${o.buy ? "Buy" : "Sell"}</b><span>${o.mark ? "Mark" : "Last"} Price ${o.ge ? "≥" : "≤"} ${fmt(o.trig)}</span><em>Amount (${base}) ${q3(o.qty)}</em><span class="${sp == null ? "" : cl(sp)}">${sp == null ? "" : "PnL " + fmtU(sp)}</span></div>`;
       }
     }
-    if (h !== card._h) card.innerHTML = card._h = h;
+    h = top + h; if (h !== card._h) card.innerHTML = card._h = h;
   };
   const fill = () => {
     const live = shown = apiLive(), m = (cfg.pos || {})[sym] || {};
@@ -2147,12 +2184,12 @@ document.getElementById("b-vs").onclick = () => setCompare(!cfg.compare);
   $("api-btn").onclick = () => apiBox(!box.classList.contains("on"));
   $("api-save").onclick = () => {                         // 키는 이 브라우저에만 저장
     const k = ak.value.trim(), sc = as.value.trim(); ak.classList.toggle("bad", !k); as.classList.toggle("bad", !sc); if (!k || !sc) return;
-    usStop(); us.next = 0; Object.assign(api, { k, s: sc, pos: null, ord: {}, st: "", next: 0, off: 0 });
+    usStop(); us.next = 0; Object.assign(api, { k, s: sc, pos: null, ord: {}, acc: null, inc: null, accAt: 0, incAt: 0, st: "", next: 0, off: 0 });
     try { localStorage.setItem("bticker_api", JSON.stringify({ k, s: sc })); } catch (e) {}
     apiBox(false); apiPaint(); apiPoll();
   };
   $("api-del").onclick = () => {
-    usStop(); us.next = 0; Object.assign(api, { k: "", s: "", pos: null, ord: {}, st: "", next: 0 });
+    usStop(); us.next = 0; Object.assign(api, { k: "", s: "", pos: null, ord: {}, acc: null, inc: null, accAt: 0, incAt: 0, st: "", next: 0 });
     try { localStorage.removeItem("bticker_api"); } catch (e) {}
     apiBox(false); apiPaint(); paintButtons(); dirty = true;
   };
