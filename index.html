@@ -333,7 +333,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-q";
+const BUILD = "1207-r";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -526,10 +526,51 @@ connectSpot();
 // ================= 구름대 공식 (데스크톱 앱과 같음) =================
 // MIX3 (2026-12-04): 가운데 선 = 지수평균 3개(짧은·중간·긴 봉 수)를 섞은 값, 폭 = k × ATR50
 //   ["MIX3", [짧은, 중간, 긴], 폭 계수 k, [섞는 비율 3개]] — wedom 캡처 수천 점 + 11-30·12-04 화면 값으로 맞춤 (BTC·ETH 같은 공식)
-// 꺾임 신호: 구름대 가운데 선이 크게 꺾이고(N봉 기울기 변화가 반폭의 TH 배 이상) 최근 M봉 안에 같은 방향 다이아가 있을 때 캔들 아래에 막대 하나
-//   초록 = 위로 꺾임 + 아래쪽(연두·파랑) 다이아, 빨강 = 아래로 꺾임 + 위쪽(분홍) 다이아. 진행 중 봉에서도 판단 → 조건이 풀리면 사라짐
-const SIG = { N: 2, M: 4, TH: 0.15 };   // 2026-12-07: 과거 캔들(BTC·ETH, 1분~4시간)에서 실제 고점·저점 근처에 가장 고르게 뜨는 값
-const SIG_CLOUD = { "1m": "white", "3m": "green", "5m": "green", "15m": "orange", "1h": "teal", "2h": "teal" };   // 그 밖(4시간 이상)은 4시간 구름대
+// 고점·저점 막대 (2026-12-07, 다이아를 켰을 때 캔들 아래): 최근 K봉 신저가(신고가)를 찍은 봉 아래에, 그 자리가 저점(고점)으로 남을 확률만큼 높은 막대
+//   확률 = 과거 캔들(BTC·ETH, 1분~4시간 약 23만 봉)에 맞춘 식. 극점에서 되돌린 폭(ATR 배수)이 클수록, 직전 낙폭 대비 되돌림이 클수록, 변동성이 커진 때일수록 높음
+//   극점 뒤 W봉까지 가격이 바뀔 때마다 다시 계산(막대가 자라거나 줄어듦, SHOW 밑이면 숨김, 더 낮은 저점이 나오면 사라짐). 그 뒤에는 KEEP 이상만 남김
+const PIV = { K: 30, W: 3, SHOW: 0.25, KEEP: 0.40, WARM: 100, B: [-3.2178, 1.5711, -0.2081, 0.5518, 0.0323, 0.5042, 0.0593] };
+function pivAtr(cs, n) {                                    // ATR14 · ATR50 (캔들 0..n-1)
+  const a14 = new Float64Array(n), a50 = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const k = cs[i]; if (!i) { a14[0] = a50[0] = k[2] - k[3]; continue; }
+    const pc = cs[i - 1][4], tr = Math.max(k[2] - k[3], Math.abs(k[2] - pc), Math.abs(k[3] - pc));
+    a14[i] = a14[i - 1] + (tr - a14[i - 1]) / 14; a50[i] = a50[i - 1] + (tr - a50[i - 1]) / 50;
+  }
+  return [a14, a50];
+}
+function pivP(cs, e, i, d, ae, a14i, a50i) {                // 봉 e 가 저점(d=1)·고점(d=-1)으로 남을 확률을 봉 i 시점에서. 후보가 아니면 0
+  if (e < PIV.WARM) return 0;
+  const X = d > 0 ? 3 : 2, O = d > 0 ? 2 : 3, ext = cs[e][X]; let opp = cs[e][O];
+  for (let q = e - 1; q >= e - PIV.K; q--) {
+    if ((cs[q][X] - ext) * d < 0) return 0;                 // 최근 K봉 신저가(신고가)가 아님
+    if (q > e - PIV.K && (cs[q][O] - opp) * d > 0) opp = cs[q][O];
+  }
+  for (let q = e + 1; q <= i; q++) if ((cs[q][X] - ext) * d <= 0) return 0;   // 그 뒤에 더 낮아짐(높아짐)
+  const clip = (v, a, b) => Math.min(Math.max(v, a), b), B = PIV.B;
+  const u = (cs[i][4] - ext) * d / a14i, drop = (opp - ext) * d / ae, rng = (cs[e][2] - cs[e][3]) / ae, up = clip(u, 0, 4);
+  const z = B[0] + B[1] * up + B[2] * up * up + B[3] * clip(u / Math.max(drop, 1e-9), 0, 1) + B[4] * clip(u / Math.max(rng, 1e-9), 0, 3) + B[5] * clip(a14i / a50i, 0.5, 2) + B[6] * (i - e);
+  return 1 / (1 + Math.exp(-z));
+}
+function pivCalc(cs) {                                      // 마감된 캔들로 굳은 막대 {시각: [방향, 확률]} + 진행 중 구간 계산용 상태
+  const n = cs.length - 1, out = new Map(); if (n < PIV.WARM + 5) return [out, null];
+  const [a14, a50] = pivAtr(cs, n);
+  for (let e = PIV.WARM; e + PIV.W <= n - 1; e++) for (const d of [1, -1]) {
+    const i = e + PIV.W, p = pivP(cs, e, i, d, a14[e], a14[i], a50[i]), o = out.get(cs[e][0]);
+    if (p >= PIV.KEEP && (!o || p > o[1])) out.set(cs[e][0], [d, p]);
+  }
+  return [out, [a14, a50]];
+}
+function pivLive(cs, st) {                                  // 아직 굳지 않은 마지막 W+1 봉: 지금 가격으로
+  const out = new Map(); if (!st) return out;
+  const [a14, a50] = st, i = cs.length - 1, k = cs[i], pc = cs[i - 1][4], tr = Math.max(k[2] - k[3], Math.abs(k[2] - pc), Math.abs(k[3] - pc));
+  const a14i = a14[i - 1] + (tr - a14[i - 1]) / 14, a50i = a50[i - 1] + (tr - a50[i - 1]) / 50;
+  for (let e = Math.max(PIV.WARM, i - PIV.W); e <= i; e++) for (const d of [1, -1]) {
+    const p = pivP(cs, e, i, d, e === i ? a14i : a14[e], a14i, a50i), o = out.get(cs[e][0]);
+    if (p >= PIV.SHOW && (!o || p > o[1])) out.set(cs[e][0], [d, p]);
+  }
+  return out;
+}
 const CLOUD_SPECS = [
   ["white",  "1m",  ["MIX3", [10, 150, 1440], 1.0379, [0.307, 0.387, 0.306]], null, ["#eeeeee", "#a6a6a6"]],
   ["green",  "5m",  ["MIX3", [20, 150, 1440], 0.9907, [0.350, 0.323, 0.327]], null, ["#00e070", "#00a050"]],
@@ -1023,7 +1064,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   const single = which === "main" && !cfg.dual && !cfg.compare, ind = single && IS_PHONE.matches;
   const volBar = ind ? Math.max(28, Math.min(52, Math.round(H * 0.085))) : 0, indH = Math.round(volBar * 2 / 3), lower = ind ? 2 * (16 + indH) + 8 : 0;
   const volH = !single ? 0 : ind ? volBar + 20 : Math.max(44, Math.min(90, Math.round(H * 0.17)));
-  const sigOn = cfg.cloud && cfg.dia && !!DIA_RULES[cfg.interval], stripH = sigOn ? 18 : 0;   // 꺾임 신호 막대 자리 (구름대·다이아를 둘 다 켰을 때)
+  const sigOn = !!cfg.dia, stripH = sigOn ? 18 : 0;       // 고점·저점 막대 자리 (다이아를 켰을 때)
   const right = 70, top = 24, pw = W - right, bot = H - 20 - lower - volH - stripH, vBot = H - 20 - lower;
   const rng = vis.length ? vis : ch.candles.slice(-1);
   let hi = -Infinity, lo = Infinity; for (const k of rng) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
@@ -1041,6 +1082,14 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   if (cfg.dia) {
     const key = [cfg.interval, n, n > 1 ? ch.candles[n - 2][0] : 0, ch.candles[0][0]].join();
     if (key !== ch.diaKey) { [ch.dia, ch.diaLive] = calcDiamonds(ch.candles, cfg.interval); ch.diaKey = key; ch.diaNow = null; }
+  }
+  let pivAt = null;
+  if (sigOn) {
+    const key = [cfg.interval, n, n > 1 ? ch.candles[n - 2][0] : 0, ch.candles[0][0]].join();
+    if (key !== ch.pivKey) { [ch.piv, ch.pivSt] = pivCalc(ch.candles); ch.pivKey = key; ch.pivNow = null; }
+    const lk = lastK[2] + "," + lastK[3] + "," + lastK[4];
+    if (!ch.pivNow || ch.pivNow[0] !== lk) ch.pivNow = [lk, pivLive(ch.candles, ch.pivSt)];      // 가격이 바뀔 때만 다시 계산
+    pivAt = t => ch.pivNow[1].get(t) || ch.piv.get(t);
   }
   const diaAt = t => {
     if (t !== lastK[0] || !ch.diaLive) return ch.dia.get(t);
@@ -1070,21 +1119,6 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
         }
         ctx.stroke();
       });
-      if (sigOn && name === (SIG_CLOUD[cfg.interval] || "mag")) {       // 꺾임 신호 (화면 왼쪽 밖 몇 봉까지 같이 봄)
-        const { N, M, TH } = SIG, B = 2 * N + M + 1, m = [], side = [];
-        for (let i = -B; i < rs.length; i++) { m.push(i < 0 ? at(i) : rs[i]); const h = diaAt(t0 + i * ms); side.push(!h ? 0 : h[0] === "mag" ? -1 : 1); }
-        const cond = j => {
-          const a = m[j], b = m[j - N], c = m[j - 2 * N]; if (!a || !b || !c) return 0;
-          const bend = (a[0] - 2 * b[0] + c[0]) / a[1], d = bend >= TH ? 1 : bend <= -TH ? -1 : 0;
-          if (d) for (let q = j - M; q <= j; q++) if (side[q] === d) return d;
-          return 0;
-        };
-        for (let i = 0; i < rs.length; i++) {
-          const d = cond(i + B); if (!d || cond(i + B - 1) === d) continue;      // 조건이 켜지는 봉에만 한 번
-          const wx = Math.round(i * step + step / 2), hw = Math.max(0, Math.round((body - 1) / 2));   // 캔들 몸통과 같은 폭의 막대
-          rect(wx - hw, bot + 7, wx + 1 + hw, bot + 19, d > 0 ? UP : DN);
-        }
-      }
     }
   }
   // 캔들 (세로로 늘렸을 때 차트 칸 밖으로 안 나가게 잘라서)
@@ -1096,6 +1130,13 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     const y1 = Math.min(y(o), y(c)), y2 = Math.max(y(o), y(c));
     rect(wx - hw, y1, wx + 1 + hw, Math.max(y2, y1 + 1), col);
   }
+  // 고점·저점 막대: 극점 봉 바로 아래, 확률이 높을수록 높게 (초록 = 저점, 빨강 = 고점)
+  if (pivAt) vis.forEach((k, i) => {
+    const m = pivAt(k[0]); if (!m) return;
+    const wx = Math.round((i + slot0) * step + step / 2), hw = Math.max(0, Math.round((body - 1) / 2));
+    const hh = Math.round(3 + (Math.min(m[1], 0.7) - PIV.SHOW) / (0.7 - PIV.SHOW) * 10);
+    ctx.restore(); rect(wx - hw, bot + 19 - hh, wx + 1 + hw, bot + 19, m[0] > 0 ? UP : DN); ctx.save(); ctx.beginPath(); ctx.rect(-step, top - 6, pw + 2 * step, bot - top + 12); ctx.clip();
+  });
   // 다이아
   if (cfg.dia) {
     vis.forEach((k, i) => {
