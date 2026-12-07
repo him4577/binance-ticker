@@ -333,7 +333,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-w";
+const BUILD = "1207-x";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -551,7 +551,7 @@ function pivPrep(cs, n) {                                   // 마감 봉 0..n-1
     while (qh.length > hh && cs[qh[qh.length - 1]][2] <= k[2]) qh.pop(); qh.push(i); if (qh[hh] < i - K) hh++;
     nl[i] = cs[ql[hl]][3] >= k[3] ? 1 : 0; nh[i] = cs[qh[hh]][2] <= k[2] ? 1 : 0;
   }
-  return { a14, a50, ru, rd, s100, vm, trs, aL, nl, nh, bl, ab, n };
+  return { a14, a50, ru, rd, s100, vm, trs, aL, nl, nh, bl, ab, n, c: new Map(), lm: new Map() };
 }
 function pivLiveSlot(cs, st) {                              // 칸 n(진행 중 봉)의 보조 값을 지금 가격으로
   const n = st.n, k = cs[n], pc = cs[n - 1][4], tr = Math.max(k[2] - k[3], Math.abs(k[2] - pc), Math.abs(k[3] - pc)), d = k[4] - pc, K = PIV.K;
@@ -568,9 +568,14 @@ function pivP(cs, st, e, i, d) {                            // 봉 e 가 저점(
   const lo = q => d > 0 ? cs[q][3] : -cs[q][2], hi = q => d > 0 ? cs[q][2] : -cs[q][3], cl = q => d * cs[q][4], op = q => d * cs[q][1], K = PIV.K, le = lo(e);
   let peak = cl(e), ups = 0;
   for (let q = e + 1; q <= i; q++) { if (lo(q) <= le) return 0; const c = cl(q); if (c > peak) peak = c; if (c > cl(q - 1)) ups++; }   // 그 뒤에 더 낮아지면(높아지면) 후보 아님
-  let mx = -Infinity, arg = e, mx20 = -Infinity, pl = Infinity;
-  for (let q = e - K + 1; q <= e; q++) { const h = hi(q); if (h > mx) { mx = h; arg = q; } if (q > e - 20 && h > mx20) mx20 = h; }
-  for (let q = e - K; q <= e - 5; q++) { const l = lo(q); if (l < pl) pl = l; }
+  const ckey = e * 2 + (d > 0 ? 1 : 0); let ck = st.c.get(ckey);
+  if (!ck) {                                                // 극점 앞쪽 100봉에서 뽑는 값은 한 번만 계산
+    let mx = -Infinity, arg = e, mx20 = -Infinity, pl = Infinity;
+    for (let q = e - K + 1; q <= e; q++) { const h = hi(q); if (h > mx) { mx = h; arg = q; } if (q > e - 20 && h > mx20) mx20 = h; }
+    for (let q = e - K; q <= e - 5; q++) { const l = lo(q); if (l < pl) pl = l; }
+    st.c.set(ckey, ck = [mx, arg, mx20, pl]);
+  }
+  const mx = ck[0], arg = ck[1], mx20 = ck[2], pl = ck[3];
   const ae = st.a14[e], ai = st.a14[i], W = i - e, ci = cl(i), u = (ci - le) / ai, drop = (mx - le) / ae, rng = (hi(e) - le) / ae, d20 = (mx20 - le) / ae;
   const up = d > 0 ? st.ru[e] : st.rd[e], dn = d > 0 ? st.rd[e] : st.ru[e];
   const F = [u, u / Math.max(drop, 1e-9), u / Math.max(rng, 1e-9), ai / st.a50[i], W, drop, e - arg, 100 - 100 / (1 + up / Math.max(dn, 1e-12)),
@@ -585,10 +590,10 @@ function pivLatch(cs, st, e, i, d) {                        // 봉 e 뒤로 i �
   let m = 0; for (let q = e; q <= i; q++) { const p = pivP(cs, st, e, q, d); if (p > m) m = p; }
   return m;
 }
-function pivCalc(cs) {                                      // 마감된 캔들로 굳은 막대 {시각: [방향, 확률]} + 진행 중 구간 계산용 상태
-  const n = cs.length - 1, out = new Map(); if (n < PIV.WARM + PIV.W + 2) return [out, null];
-  const st = pivPrep(cs, n);
-  for (let e = PIV.WARM; e + PIV.W <= n - 1; e++) for (const d of [1, -1]) {
+function pivCalc(cs, prev, e0) {                                      // 마감된 캔들로 굳은 막대 {시각: [방향, 확률]} + 진행 중 구간 계산용 상태
+  const n = cs.length - 1; if (n < PIV.WARM + PIV.W + 2) return [new Map(), null];
+  const out = prev ? new Map(prev) : new Map(), st = pivPrep(cs, n);          // prev·e0: 봉만 뒤에 붙었을 때 앞 결과를 이어 씀
+  for (let e = prev ? Math.max(PIV.WARM, e0) : PIV.WARM; e + PIV.W <= n - 1; e++) for (const d of [1, -1]) {
     const p = pivLatch(cs, st, e, e + PIV.W, d), o = out.get(cs[e][0]);
     if (p >= PIV.TH && (!o || p > o[1])) out.set(cs[e][0], [d, p]);
   }
@@ -598,7 +603,15 @@ function pivLive(cs, st) {                                  // 아직 굳지 않
   const out = new Map(); if (!st || st.n !== cs.length - 1) return out;
   pivLiveSlot(cs, st); const i = st.n;
   for (let e = Math.max(PIV.WARM, i - PIV.W); e <= i; e++) for (const d of [1, -1]) {
-    const p = pivLatch(cs, st, e, i, d), o = out.get(cs[e][0]);
+    const lk = e * 2 + (d > 0 ? 1 : 0); let pm = e < i ? st.lm.get(lk) : 0;
+    if (pm === undefined) {                                 // 닫힌 봉까지의 값은 봉이 바뀔 때까지 그대로
+      pm = -1;
+      if ((d > 0 ? st.nl[e] : st.nh[e]) && (i - 1 === e || pivP(cs, st, e, i - 1, d) > 0)) { pm = 0; for (let q = e; q < i; q++) pm = Math.max(pm, pivP(cs, st, e, q, d)); }
+      st.lm.set(lk, pm);
+    }
+    if (pm < 0) continue;
+    let p = pivP(cs, st, e, i, d); p = p >= PIV.TL ? Math.max(pm, p) : 0;
+    const o = out.get(cs[e][0]);
     if (p >= PIV.TH && (!o || p > o[1])) out.set(cs[e][0], [d, p]);
   }
   return out;
@@ -1118,7 +1131,12 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   let pivAt = null;
   if (sigOn) {
     const key = [cfg.interval, n, n > 1 ? ch.candles[n - 2][0] : 0, ch.candles[0][0]].join();
-    if (key !== ch.pivKey) { [ch.piv, ch.pivSt] = pivCalc(ch.candles); ch.pivKey = key; ch.pivNow = null; }
+    if (key !== ch.pivKey) {
+      const pi = ch.pivInfo, inc = pi && pi[0] === cfg.interval && pi[1] === ch.candles[0][0] && pi[2] < n && ch.pivSt;
+      [ch.piv, ch.pivSt] = inc ? pivCalc(ch.candles, ch.piv, pi[2] - 1 - PIV.W) : pivCalc(ch.candles);      // 새 봉만 이어서 계산
+      ch.pivKey = key; ch.pivNow = null; ch.pivInfo = [cfg.interval, ch.candles[0][0], n];
+    }
+    if (start < PIV.WARM && ch.fetchOlder && Date.now() - (ch.pivAsk || 0) > 1e4) { ch.pivAsk = Date.now(); ch.fetchOlder(); }   // 화면 앞쪽 봉도 계산되게 과거를 미리 받아 둠
     const lk = lastK[2] + "," + lastK[3] + "," + lastK[4];
     if (!ch.pivNow || ch.pivNow[0] !== lk) ch.pivNow = [lk, pivLive(ch.candles, ch.pivSt)];      // 가격이 바뀔 때만 다시 계산
     pivAt = t => ch.pivNow[1].get(t) || ch.piv.get(t);
