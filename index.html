@@ -377,7 +377,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1208-B";
+const BUILD = "1208-C";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1807,17 +1807,18 @@ function pastAt(p, name, te) {                           // 시각 te 의 [중�
 }
 function drawCompare() {
   ctx.font = FONT; ctx.lineWidth = 1; rect(0, 0, W2, H2, BGC);
-  const ch = cur(), iv = cfg.interval, ms = INTERVALS[iv], A = parseLocal(cfg.cmpA), B = parseLocal(cfg.cmpB);
+  const ch = cur(), ivM = cfg.interval, msM = INTERVALS[ivM], A = parseLocal(cfg.cmpA), B = parseLocal(cfg.cmpB);
+  const iv = cfg.cmpK && cfg.cmpK[0] === ivM && INTERVALS[cfg.cmpK[1]] ? cfg.cmpK[1] : ivM, ms = INTERVALS[iv], kk = ms / msM;   // Match 가 다른 봉 단위로 찾았으면 아래 차트는 그 단위로 (위 한 칸 = 아래 한 칸)
   const sym = cfg.cmpOther ? other().sym : ch.sym;       // Past 칸의 코인: 위 차트와 같은 코인 또는 반대 코인 (제목의 코인 이름을 눌러 바꿈)
-  const narrow = innerWidth < 520, t = sym + "|" + cfg.cmpB + "|" + cfg.cmpA + "|" + narrow;
+  const narrow = innerWidth < 520, t = sym + "|" + cfg.cmpB + "|" + cfg.cmpA + "|" + narrow + "|" + iv;
   const esc = v => { v = String(v).replace(/[<>&]/g, ""); return narrow ? v.replace(/^20(\d\d)-(\d\d)-(\d\d)/, "$1.$2.$3") : v; };   // 좁은 화면: 22.05.26 21:00
-  if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${sym}</b><span class="sw">⇄</span><span class="tag">PAST</span><span class="v">${esc(cfg.cmpB)}</span><span class="l">Now</span><span class="v">${esc(cfg.cmpA)}</span>`; }
+  if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${sym}</b><span class="sw">⇄</span><span class="tag">PAST${iv !== ivM ? " " + iv : ""}</span><span class="v">${esc(cfg.cmpB)}</span><span class="l">Now</span><span class="v">${esc(cfg.cmpA)}</span>`; }
   if (!map) return;
   const sigOn = !!cfg.dia, base = H2 - 20;               // 고점·저점 막대: 위 차트와 같은 자리(캔들 아래 띠)에
   const { pw, step, t0, dx } = map, view = map.view, top = 8, bot = base - (sigOn ? 18 : 0), key = sym + "|" + iv, st = cmpStore(key);
   const times = [], cs = [];
   const extra = 0;
-  for (let i = 0; i < view + extra; i++) { const T = B + (t0 + i * ms - A); times.push(T); cs.push(findCandle(st, T, ms)); }
+  for (let i = 0; i < view + extra; i++) { const T = B + (t0 + i * msM - A) * kk; times.push(T); cs.push(findCandle(st, T, ms)); }
   const showDia = cfg.dia && !!DIA_RULES[iv];
   if (!cmp.fetching && Date.now() >= cmp.retryAt) {
     const now = Date.now(), need = sigOn ? [times[0] - DIA_PAST_WARM * ms, ...times] : times;   // 다이아·막대: 지표가 자리 잡도록 화면 앞의 봉도
@@ -1831,7 +1832,7 @@ function drawCompare() {
   const span = (hi - lo) || 1, y = p => bot - yFrac(p, lo, hi) * (bot - top), body = Math.max(1, step * 0.6);
   for (const fr of [0, 0.25, 0.5, 0.75, 1]) { const p = yAt(fr, lo, hi); line(0, y(p), pw, y(p), GRID); text(fmt(p), pw + 6, y(p), DIM); }
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
-  const vs = vSlots(t0, view, ms, pw);
+  const vs = vSlots(t0, view, msM, pw);
   for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, bot + 4, GRID); }
   if (cfg.cloud) {                                       // 과거 구간의 구름대
     const p = pastCloud(sym); pastNeed(p, times[0], times[times.length - 1] + ms, ms);
@@ -1898,7 +1899,7 @@ function drawCompare() {
     }
   }
   // 기준 시각 B (노란 점선) · '지금'에 해당하는 시각 (회색 점선)
-  for (const [T, col] of [[B, CMP_LINE], [B + (Date.now() - A), NOW_LINE]]) {
+  for (const [T, col] of [[B, CMP_LINE], [B + (Date.now() - A) * kk, NOW_LINE]]) {
     const k = Math.floor((T - times[0]) / ms);
     if (k >= 0 && k < view) { const cx = Math.round(k * step + step / 2); line(cx, top - 4, cx, bot + 4, col, [3, 3]); }
   }
@@ -2258,7 +2259,7 @@ document.getElementById("ctitle").onclick = e => {         // 제목(날짜) 클
   if (ced.classList.contains("on")) { closeEditor(); return; }
   cedA.value = toField(cfg.cmpA); cedB.value = toField(cfg.cmpB); cedA.classList.remove("bad"); cedB.classList.remove("bad");
   cedHint.textContent = "YYYY-MM-DD HH:MM (내 기기 시간)"; cedHint.classList.remove("bad");
-  cedBackup = [cfg.cmpA, cfg.cmpB]; cedPaint();
+  cedBackup = [cfg.cmpA, cfg.cmpB, cfg.cmpK || null]; cedPaint();
   ced.classList.add("on"); fitEditor(true); if (!TOUCH) { cedA.focus(); cedA.select(); }
 };
 function applyEditor() {
@@ -2268,7 +2269,7 @@ function applyEditor() {
   cfg.cmpA = a; cfg.cmpB = b; save(); closeEditor(); dirty = true;
 }
 document.getElementById("ced-apply").onclick = applyEditor;
-document.getElementById("ced-cancel").onclick = () => { if (cedBackup) { [cfg.cmpA, cfg.cmpB] = cedBackup; save(); dirty = true; } closeEditor(); };
+document.getElementById("ced-cancel").onclick = () => { if (cedBackup) { [cfg.cmpA, cfg.cmpB, cfg.cmpK] = cedBackup; save(); dirty = true; } closeEditor(); };
 document.getElementById("ced-bg").onclick = closeEditor;
 // 날짜 옮기기 버튼 · Now: 누르는 즉시 차트에 반영 (Apply 안 눌러도 됨), 날짜 칸을 직접 바꿔도 바로 반영
 const fmtLocal = ms => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -2290,16 +2291,22 @@ for (const el of [cedA, cedB]) {                          // 칸 위에서 휠 �
   el.addEventListener("input", liveApply);
 }
 let cedBackup = null;
-// Match: 지금 화면에 보이는 흐름과 가장 닮은 과거 구간을 찾아 날짜를 맞춤. 이미 받아 둔 봉(구름대용)에서만 찾음 → 새로 받는 것 없음
-//   · 화면 구간이 12봉 이상 되는 가장 큰 봉(4h→1m)으로 비교: 큰 봉일수록 더 먼 과거까지 볼 수 있음 (15m 10달 · 5m 2달 · 1m 3일)
-//   · 1h·4h 로 비교할 때(화면에 12시간 이상 보일 때)는 2019년부터의 봉을 처음 한 번만 조금씩 받아 기기에 저장해 두고 전체 과거에서 찾음
+// Match: 지금 화면의 흐름과 가장 닮은 과거 구간을 찾아 날짜(와 봉 단위)를 맞춤
+//   · 세 가지를 같이 봄: 큰 흐름(화면의 4배 길이) + 화면에 보이는 구간 + 맨 끝 1/3(가장 최근의 세부 움직임)
+//   · 같은 모양이 더 짧거나 긴 시간에 걸쳐 만들어졌을 수도 있으므로, 과거 쪽은 다른 봉 단위(1/5배~5배 길이)로도 맞춰 봄
+//     → 그렇게 찾았으면 아래 차트를 그 봉 단위로 보여 줌 (제목의 PAST 옆에 봉 단위 표시)
 //   · 닮음 = 종가(로그) 모양의 상관 − 움직임 크기 차이. 지금 구간과 겹치는 최근 구간은 뺌
+//   · 비교는 구간이 12봉 이상 되는 가장 큰 봉으로. 1h·4h 는 2019년부터의 봉을 처음 한 번만 조금씩 받아 기기에 저장해 두고 전체 과거에서 찾음
 const DEEP_T0 = Date.UTC(2019, 8, 8), deep = {};
-function matchTf() {
+const matchTfFor = D => { for (const k of ["4h", "1h", "15m", "5m", "1m"]) if (D / BASE_MS[k] >= 12) return k; return "1m"; };
+function matchSpan() {
   if (!map) return null;
-  const ch = cur(), ms = INTERVALS[cfg.interval], D = Math.min(map.t0 + map.view * ms, ch.candles[ch.candles.length - 1][0] + ms) - map.t0;
-  for (const k of ["4h", "1h", "15m", "5m", "1m"]) if (D / BASE_MS[k] >= 12) return k;
-  return "1m";
+  const ch = cur(), ms = INTERVALS[cfg.interval]; return [map.t0, Math.min(map.t0 + map.view * ms, ch.candles[ch.candles.length - 1][0] + ms)];
+}
+const matchScales = () => { const ms = INTERVALS[cfg.interval]; return Object.keys(INTERVALS).map(k => [k, INTERVALS[k] / ms]).filter(x => x[1] > 0.19 && x[1] < 5.01); };
+function matchTfs() {                                      // 이번 찾기에 쓰이는 봉 종류
+  const sp = matchSpan(); if (!sp) return [];
+  return [...new Set(matchScales().map(x => matchTfFor((sp[1] - sp[0]) * x[1])))];
 }
 async function deepLoad(sym, tf, onp) {                    // 1000봉 구간 4개씩 차례로 (받은 구간은 기기에 저장 → 다음부터는 새 봉만)
   const key = sym + "|" + tf; if (deep[key] && Date.now() - deep[key][0] < 3600e3) return deep[key][1];
@@ -2311,46 +2318,66 @@ async function deepLoad(sym, tf, onp) {                    // 1000봉 구간 4�
   }
   deep[key] = [now, out]; return out;
 }
-function pastMatch(deepRows) {
-  const ch = cur(), src = ch.cloud, dst = (cfg.cmpOther ? other() : ch).cloud, tf = matchTf(); if (!tf || !src || !dst || !src.hist || !dst.hist) return null;
-  const ms = INTERVALS[cfg.interval], t0 = map.t0, end = Math.min(t0 + map.view * ms, ch.candles[ch.candles.length - 1][0] + ms), D = end - t0;
-  const bm = BASE_MS[tf], rows = m => [...m.values()].sort((a, b) => a[0] - b[0]);
-  const now = rows(src.hist[tf]).filter(r => r[0] >= t0 && r[0] + bm <= end);
-  let pool = rows(dst.hist[tf]);
-  if (deepRows && deepRows.length) { const f = pool.length ? pool[0][0] : Infinity; pool = deepRows.filter(r => r[0] < f).concat(pool); }
-  const st = Math.max(1, Math.ceil(now.length / 128)), pick = (a, j, L) => { const o = []; for (let q = j - (L - 1) * st; q <= j; q += st) o.push(Math.log(a[q][4])); return o; };
-  const L = Math.floor((now.length - 1) / st) + 1; if (L < 8) return null;
-  const norm = x => { let m = 0, v = 0; for (const a of x) m += a; m /= x.length; for (const a of x) v += (a - m) * (a - m); const sd = Math.sqrt(v / x.length) || 1e-12; return [x.map(a => (a - m) / sd), sd]; };
-  const [xn, sdn] = norm(pick(now, now.length - 1, L)), span = (L - 1) * st;
+function matchRows(cd, tf) {                               // 그 코인의 tf 봉: 먼 과거(받아 둔 게 있으면) + 저장해 둔 최근 봉
+  const h = [...cd.hist[tf].values()].sort((a, b) => a[0] - b[0]), d = deep[cd.sym + "|" + tf];
+  const rows = d && d[1].length ? d[1].filter(r => r[0] < (h.length ? h[0][0] : Infinity)).concat(h) : h;
+  return { t: rows.map(r => r[0]), lc: Float64Array.from(rows, r => Math.log(r[4])), bm: BASE_MS[tf] };
+}
+function pastMatch() {
+  const ch = cur(), src = ch.cloud, dst = (cfg.cmpOther ? other() : ch).cloud, sp = matchSpan(); if (!sp || !src || !dst || !src.hist || !dst.hist) return null;
+  const [t0, end] = sp, D = end - t0, cache = {}, get = (cd, tf) => cache[cd.sym + tf] || (cache[cd.sym + tf] = matchRows(cd, tf));
+  // 길이 W 인 구간을 n 점으로: 끝 봉에서 몇 봉 앞인지
+  const offs = (W, bm, n) => { const b = Math.max(1, W / bm - 1), o = new Int32Array(n); for (let q = 0; q < n; q++) o[q] = Math.round((n - 1 - q) * b / (n - 1)); return o; };
+  const PARTS = [[1, 32, 0.45], [4, 32, 0.30], [1 / 3, 16, 0.25]];      // [화면 길이의 몇 배, 점 수, 비중]: 화면 · 큰 흐름 · 맨 끝 세부
+  // 지금 쪽
+  const N = get(src, matchTfFor(D)); let jn = N.t.length - 1; while (jn >= 0 && N.t[jn] + N.bm > end) jn--;
+  const nowV = PARTS.map(([f, n]) => {
+    const o = offs(D * f, N.bm, n); if (jn - o[0] < 0) return null;
+    const x = new Float64Array(n); let m = 0, v = 0; for (let q = 0; q < n; q++) { x[q] = N.lc[jn - o[q]]; m += x[q]; } m /= n;
+    for (let q = 0; q < n; q++) { x[q] -= m; v += x[q] * x[q]; } const sd = Math.sqrt(v / n) || 1e-12; for (let q = 0; q < n; q++) x[q] /= sd;
+    return [x, sd];
+  });
+  if (!nowV[0]) return null;
   let best = null;
-  for (let j = span; j < pool.length; j++) {
-    if (pool[j][0] + bm > t0 - D) break;                       // 지금 구간 바로 앞(한 화면)까지는 후보에서 뺌
-    if (pool[j][0] - pool[j - span][0] !== span * bm) continue;   // 중간에 빈 봉이 있는 구간은 건너뜀
-    let m = 0, v = 0, c = 0; for (let q = 0; q < L; q++) m += Math.log(pool[j - span + q * st][4]); m /= L;
-    for (let q = 0; q < L; q++) { const a = Math.log(pool[j - span + q * st][4]) - m; v += a * a; c += a * xn[q]; }
-    const sd = Math.sqrt(v / L) || 1e-12, sc = c / (L * sd) - 0.15 * Math.abs(Math.log(sd / sdn));
-    if (!best || sc > best[0]) best = [sc, pool[j][0] + bm];
+  for (const [iv2, sc] of matchScales()) {
+    const W = D * sc, P = get(dst, matchTfFor(W)), bm = P.bm, lc = P.lc, t = P.t;
+    const parts = PARTS.map(([f, n, w], k) => nowV[k] && [offs(W * f, bm, n), nowV[k][0], n, w, nowV[k][1]]).filter(Boolean);
+    const wsum = parts.reduce((a, p) => a + p[3], 0), back = Math.max(...parts.map(p => p[0][0]));
+    for (let j = back; j < t.length; j++) {
+      if (t[j] + bm > t0 - Math.max(D, W)) break;               // 지금 구간 바로 앞까지는 후보에서 뺌
+      if (t[j] - t[j - back] !== back * bm) continue;           // 중간에 빈 봉이 있는 구간은 건너뜀
+      let score = 0;
+      for (let k = 0; k < parts.length; k++) {
+        const [o, x, n, w, sdn] = parts[k]; let m = 0, v = 0, c = 0;
+        for (let q = 0; q < n; q++) m += lc[j - o[q]]; m /= n;
+        for (let q = 0; q < n; q++) { const a = lc[j - o[q]] - m; v += a * a; c += a * x[q]; }
+        const sd = Math.sqrt(v / n) || 1e-12; score += w / wsum * c / (n * sd);
+        if (!k) score -= 0.1 * Math.abs(Math.log(sd / sdn));
+      }
+      if (!best || score > best[2]) best = [N.t[jn] + N.bm, t[j] + bm, score, iv2, sc];
+    }
   }
-  return best && [now[now.length - 1][0] + bm, best[1], best[0], tf];   // [지금 구간 끝, 닮은 과거 구간 끝, 점수, 쓴 봉]
+  return best;                                              // [지금 구간 끝, 닮은 과거 구간 끝, 점수, 아래 차트 봉 단위, 길이 배수]
 }
 const cedMatch = document.getElementById("ced-match"), cedReset = document.getElementById("ced-reset");
 const cedPaint = () => cedReset.classList.toggle("dis", !cfg.cmpPrev);
 cedMatch.onclick = async () => {
   if (cedMatch.busy) return;
-  const tf = matchTf(); let pool = null;
-  if (tf === "1h" || tf === "4h") {                         // 먼 과거 봉 준비 (버튼에 진행률만 표시). 못 받으면 저장해 둔 범위에서만 찾음
+  const tfs = matchTfs().filter(tf => tf === "1h" || tf === "4h");
+  if (tfs.length) {                                         // 먼 과거 봉 준비 (버튼에 진행률만 표시). 못 받으면 저장해 둔 범위에서만 찾음
     cedMatch.busy = true;
-    try { pool = await deepLoad((cfg.cmpOther ? other() : cur()).sym, tf, f => { cedMatch.textContent = Math.min(99, Math.round(f * 100)) + "%"; }); } catch (e) {}
+    try { for (let q = 0; q < tfs.length; q++) await deepLoad((cfg.cmpOther ? other() : cur()).sym, tfs[q], f => { cedMatch.textContent = Math.min(99, Math.round((q + f) / tfs.length * 100)) + "%"; }); } catch (e) {}
     cedMatch.busy = false; cedMatch.textContent = "Match";
     if (!ced.classList.contains("on")) return;              // 받는 동안 창을 닫았으면 날짜는 건드리지 않음
   }
-  const r = pastMatch(pool); if (!r) { cedMatch.classList.add("dis"); setTimeout(() => cedMatch.classList.remove("dis"), 500); return; }
-  if (!cfg.cmpPrev) cfg.cmpPrev = [cfg.cmpA, cfg.cmpB];        // 처음 추천 받기 전의 내 날짜를 기억 → Reset 으로 되돌림
-  cedA.value = toField(fmtLocal(r[0])); cedB.value = toField(fmtLocal(r[1])); liveApply(); cedPaint();
+  const r = pastMatch(); if (!r) { cedMatch.classList.add("dis"); setTimeout(() => cedMatch.classList.remove("dis"), 500); return; }
+  if (!cfg.cmpPrev) cfg.cmpPrev = [cfg.cmpA, cfg.cmpB, cfg.cmpK || null];   // 처음 추천 받기 전의 내 날짜를 기억 → Reset 으로 되돌림
+  cfg.cmpK = r[3] === cfg.interval ? null : [cfg.interval, r[3]];
+  cedA.value = toField(fmtLocal(r[0])); cedB.value = toField(fmtLocal(r[1])); liveApply(); save(); cedPaint();
 };
 cedReset.onclick = () => {
   if (!cfg.cmpPrev) return;
-  cedA.value = toField(cfg.cmpPrev[0]); cedB.value = toField(cfg.cmpPrev[1]); delete cfg.cmpPrev; liveApply(); save(); cedPaint();
+  cedA.value = toField(cfg.cmpPrev[0]); cedB.value = toField(cfg.cmpPrev[1]); cfg.cmpK = cfg.cmpPrev[2] || null; delete cfg.cmpPrev; liveApply(); save(); cedPaint();
 };
 ced.addEventListener("keydown", e => { if (e.key === "Enter") applyEditor(); else if (e.key === "Escape") closeEditor(); });
 
