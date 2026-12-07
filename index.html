@@ -333,7 +333,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1207-r";
+const BUILD = "1207-s";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1065,7 +1065,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   const volBar = ind ? Math.max(28, Math.min(52, Math.round(H * 0.085))) : 0, indH = Math.round(volBar * 2 / 3), lower = ind ? 2 * (16 + indH) + 8 : 0;
   const volH = !single ? 0 : ind ? volBar + 20 : Math.max(44, Math.min(90, Math.round(H * 0.17)));
   const sigOn = !!cfg.dia, stripH = sigOn ? 18 : 0;       // 고점·저점 막대 자리 (다이아를 켰을 때)
-  const right = 70, top = 24, pw = W - right, bot = H - 20 - lower - volH - stripH, vBot = H - 20 - lower;
+  const right = 70, top = 8, pw = W - right, bot = H - 20 - lower - volH - stripH, vBot = H - 20 - lower;
   const rng = vis.length ? vis : ch.candles.slice(-1);
   let hi = -Infinity, lo = Infinity; for (const k of rng) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
   [lo, hi] = yPad(lo, hi, bot - top); [lo, hi] = yScaled(lo, hi, which);
@@ -1215,8 +1215,9 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     const k = Math.min(Math.floor((mx - dx) / step), view - 1), i = k - slot0, cx = k * step + step / 2 + dx;
     const hover = i >= 0 && i < vis.length ? vis[i] : null;
     if (hover && ohlcOn()) {
-      const [, o, h, l, c] = hover; rect(0, 0, pw, 19, BGC);
-      text(`O ${fmt(o)}   H ${fmt(h)}   L ${fmt(l)}   C ${fmt(c)}`, 4, 9, c >= o ? UP : DN);
+      const [, o, h, l, c] = hover, s = `O ${fmt(o)}   H ${fmt(h)}   L ${fmt(l)}   C ${fmt(c)}`;
+      rect(0, 0, Math.min(pw, ctx.measureText(s).width + 10), 17, BGC);      // 차트 안 왼쪽 위에 겹쳐서 (글자 폭만큼만 가림)
+      text(s, 4, 8, c >= o ? UP : DN);
     }
     line(Math.round(cx), 0, Math.round(cx), H, CROSS, [1, 2]); line(0, my, W, my, CROSS, [1, 2]);
     line(cx - 5, my, cx + 6, my, CROSS_C); line(Math.round(cx), my - 5, Math.round(cx), my + 6, CROSS_C);
@@ -1383,7 +1384,7 @@ function drawCompare() {
   const esc = v => { v = String(v).replace(/[<>&]/g, ""); return narrow ? v.replace(/^20(\d\d)-(\d\d)-(\d\d)/, "$1.$2.$3") : v; };   // 좁은 화면: 22.05.26 21:00
   if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${sym}</b><span class="sw">⇄</span><span class="tag">PAST</span><span class="v">${esc(cfg.cmpB)}</span><span class="l">Now</span><span class="v">${esc(cfg.cmpA)}</span>`; }
   if (!map) return;
-  const { pw, step, t0, dx } = map, view = map.view, top = 24, bot = H2 - 20, key = sym + "|" + iv, st = cmpStore(key);
+  const { pw, step, t0, dx } = map, view = map.view, top = 8, bot = H2 - 20, key = sym + "|" + iv, st = cmpStore(key);
   const times = [], cs = [];
   for (let i = 0; i < view; i++) { const T = B + (t0 + i * ms - A); times.push(T); cs.push(findCandle(st, T, ms)); }
   const showDia = cfg.dia && !!DIA_RULES[iv];
@@ -1469,8 +1470,9 @@ function drawCompare() {
   }
   const hover = cs[k];
   if (hover && ohlcOn()) {
-    const [, o, h, l, c] = hover; rect(0, 0, pw, 19, BGC);
-    text(`O ${fmt(o)}   H ${fmt(h)}   L ${fmt(l)}   C ${fmt(c)}`, 4, 9, c >= o ? UP : DN);
+    const [, o, h, l, c] = hover, s = `O ${fmt(o)}   H ${fmt(h)}   L ${fmt(l)}   C ${fmt(c)}`;
+    rect(0, 0, Math.min(pw, ctx.measureText(s).width + 10), 17, BGC);
+    text(s, 4, 8, c >= o ? UP : DN);
   }
   const label = fmtTimeY(hover ? hover[0] : times[k]), tw = ctx.measureText(label).width + 12, x0 = Math.min(Math.max(cx - tw / 2, 0), pw - tw);
   rect(x0, H2 - 16, x0 + tw, H2, TAG); text(label, x0 + tw / 2, H2 - 8, FG, "center");
