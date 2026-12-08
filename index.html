@@ -394,7 +394,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1208-H";
+const BUILD = "1208-I";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -437,7 +437,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let restUntil = 0, wMin = 0, wUsed = 0; const BULK_BUDGET = 1700;
 // NAS100 봉: Hyperliquid (한 번에 최대 5000봉, 봉마다 가장 최근 5000개쯤만 남아 있음). 3일봉·주봉은 시작 요일이 바이낸스와 달라 일봉을 묶어서 만듦
 const HL = "https://api.hyperliquid.xyz/info", HL_COIN = "xyz:XYZ100", HL_AGG = { "3d": 864e5, "1w": 3456e5 };
-async function hlKlines(iv, limit, end, start) {
+let hlNext = 0;                                           // 긴 기록(구름대용)은 2.5초에 한 번씩만 요청 (Hyperliquid 한도: 분당 1200점, 1000봉 요청 하나가 약 37점)
+async function hlKlines(iv, limit, end, start, bulk) {
+  if (bulk) { const now = Date.now(), wait = Math.max(0, hlNext - now); hlNext = Math.max(now, hlNext) + 2500; if (wait) await sleep(wait); }
   const ms = INTERVALS[iv], agg = HL_AGG[iv], base = agg != null ? 864e5 : ms, e = end != null ? end : Date.now();
   let s0 = start != null ? start : e - limit * ms; if (agg != null) s0 -= ((s0 - agg) % ms + ms) % ms;
   const r = await fetch(HL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "candleSnapshot", req: { coin: HL_COIN, interval: agg != null ? "1d" : iv, startTime: Math.max(0, Math.floor(s0)), endTime: Math.floor(e) } }) });
@@ -459,7 +461,7 @@ async function hlKlines(iv, limit, end, start) {
   return start != null ? out.slice(0, limit) : out.slice(-limit);
 }
 async function fetchKlines(sym, iv, limit, end, start, bulk) {
-  if (sym === NAS) return hlKlines(iv, limit, end, start);
+  if (sym === NAS) return hlKlines(iv, limit, end, start, bulk);
   if (bulk) while (Date.now() >= restUntil && wUsed > BULK_BUDGET && Math.floor(Date.now() / 6e4) === wMin) await sleep(1000);
   if (Date.now() < restUntil) throw new Error("rest blocked");
   let url = `${REST}?symbol=${sym}&interval=${iv}&limit=${limit}`;
@@ -546,6 +548,7 @@ function klPrune() {                                    // 너무 많이 쌓이�
 const klRows = a => { const out = []; for (let i = 0; i + 5 < a.length; i += 6) out.push([a[i], a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5]]); return out; };
 async function loadWin(sym, iv, w, bulk) {              // 구간 하나: 저장해 둔 것 → 거래소 순서
   const key = sym + "|" + iv + "|" + w, ms = INTERVALS[iv], size = 1000 * ms, we = w + size - 1;
+  if (sym === NAS && we < Date.now() - 5200 * ms) return [];                           // NAS100 은 최근 5000봉쯤만 남아 있음 → 그보다 오래된 구간은 묻지 않음
   const pm = partMem.get(key); if (pm && Date.now() - pm[0] < 30e3) return pm[1];      // 마지막 구간: 30초 안에는 다시 안 받음
   const rec = await klGet(key);
   let rows = rec ? klRows(rec.a) : null, done = !!(rec && rec.done);
@@ -1563,7 +1566,7 @@ function drawPos(ch, y, top, bot, pw, W) {
 }
 function drawChart(ch, W, H, which) {                   // which: main = 위 차트, cmp = 아래 칸 (같이 보기)
   ctx.font = FONT; ctx.lineWidth = 1;
-  const fmt = fmtS(ch.sym), plain = ch.sym === NAS, diaOn = cfg.dia && !plain, cloudOn = cfg.cloud && !plain;   // NAS100 은 캔들만 (구름대·다이아·막대는 BTC·ETH 기록으로 맞춘 것)
+  const fmt = fmtS(ch.sym), plain = ch.sym === NAS, diaOn = cfg.dia, cloudOn = cfg.cloud;   // NAS100: 지표는 같은 공식 그대로, 포지션 선만 없음
   rect(0, 0, W, H, BGC);
   if (!ch.candles.length) { text(ch.status, W / 2, H / 2, DIM, "center"); if (which === "main") map = null; return; }
   // 칸 사이에 걸친 위치(fo): 한 칸 더 그리고 그림 전체를 왼쪽으로 조금 밀어서 표현
@@ -2586,9 +2589,9 @@ function frame() {
   const f = funding[cfg.sym];
   if (f) { const t = `${f[0] >= 0 ? "+" : ""}${(f[0] * 100).toFixed(4)}%`; if (frEl.textContent !== t) { frEl.textContent = t; frEl.style.color = f[0] >= 0 ? UP : DN; } }
   paintStat();
-  const ch = cur(); ch.refresh(); if (cfg.cloud && ch.sym !== NAS) ch.cloud.refresh();
+  const ch = cur(); ch.refresh(); if (cfg.cloud) ch.cloud.refresh();
   if (cfg.dual) { const o = other(); o.refresh(); if (cfg.cloud) o.cloud.refresh(); }
-  if (cfg.nas) { const o = nasCh(); o.refresh(); if (cfg.cloud && o.sym !== NAS) o.cloud.refresh(); }
+  if (cfg.nas) { const o = nasCh(); o.refresh(); if (cfg.cloud) o.cloud.refresh(); }
   if (nasNeed() && charts[NAS].iv !== cfg.interval) charts[NAS].reset();
 }
 let lastFrameT = 0, lastVisT = 0;
