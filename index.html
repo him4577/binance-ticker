@@ -394,7 +394,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1208-I";
+const BUILD = "1208-J";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1295,9 +1295,10 @@ function rect(x1, y1, x2, y2, col) { ctx.fillStyle = col; ctx.fillRect(x1, y1, x
 // 세로 배율: 오른쪽 가격 칸을 위아래로 끌면 바뀜 (1 = 자동, 클수록 납작, 작을수록 길쭉) · 더블클릭/두 번 톡이면 1로
 //  세로 배율을 바꾼 뒤에는 차트를 끌면 위아래로도 움직임 (yo = 가운데 가격을 옮긴 비율)
 const yz = { main: 1, cmp: 1, nas: 1 }, yo = { main: 0, cmp: 0, nas: 0 }, ymap = {};
+const axW = { main: 62, cmp: 62, nas: 62 };               // 오른쪽 가격 칸 폭: 그 차트 가격 글자 폭에 딱 맞춤 (칸마다 다름)
 const wOf = which => which === "main" ? W : which === "nas" ? W4 : W2;
 function hoverK(view) {                                   // 마우스가 다른 칸 위에 있을 때 그 칸 기준으로 몇 번째 봉 자리인지 (칸마다 폭이 달라도 같은 봉에 세로선)
-  const pwm = wOf(mouseOn) - 70, st = (pwm - padR(pwm)) / cfg.view;
+  const pwm = wOf(mouseOn) - axW[mouseOn], st = (pwm - padR(pwm)) / cfg.view;
   return Math.min(Math.floor((Math.min(Math.max(mouse[0], 0), pwm) + (cur().fo || 0) * st) / st), view - 1);
 }
 // 가격 축: 보통(같은 금액 = 같은 간격) / 로그(같은 비율 = 같은 간격). Log 버튼으로 바꿈
@@ -1581,7 +1582,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   const volBar = ind ? Math.max(28, Math.min(52, Math.round(H * 0.085))) : 0, indH = Math.round(volBar * 2 / 3), lower = ind ? 2 * (16 + indH) + 8 : 0;
   const volH = !single ? 0 : ind ? volBar + 20 : Math.max(44, Math.min(90, Math.round(H * 0.17)));
   const sigOn = !!diaOn, stripH = sigOn ? 18 : 0;       // 고점·저점 막대 자리 (다이아를 켰을 때)
-  const right = 70, top = 8, pw = W - right, bot = H - 20 - lower - volH - stripH, vBot = H - 20 - lower;
+  const right = axW[which] = Math.max(40, Math.ceil(ctx.measureText(fmt(ch.candles[n - 1][4])).width) + 9), top = 8, pw = W - right, bot = H - 20 - lower - volH - stripH, vBot = H - 20 - lower;
   const rng = vis.length ? vis : ch.candles.slice(-1);
   let hi = -Infinity, lo = Infinity; for (const k of rng) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
   // 예측 띠: 앞으로 (화면에 보이는 봉 수의 15%쯤 되는) 봉 수 뒤의 가능 범위 [기울기, 10, 25, 75, 90%] → 넓게(멀리) 볼수록 더 먼 앞·더 큰 범위. 최대 2주
@@ -1931,7 +1932,7 @@ function drawCompare() {
   if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${sym}</b><span class="sw">⇄</span><span class="tag">PAST${iv !== ivM ? " " + iv : ""}</span><span class="v">${esc(cfg.cmpB)}</span><span class="l">Now</span><span class="v">${esc(cfg.cmpA)}</span>`; }
   if (!map) return;
   const sigOn = !!cfg.dia, base = H2 - 20;               // 고점·저점 막대: 위 차트와 같은 자리(캔들 아래 띠)에
-  const { t0 } = map, view = map.view, pw = W2 - 70, step = (pw - padR(pw)) / cfg.view, dx = map.dx * step / map.step, top = 8, bot = base - (sigOn ? 18 : 0), key = sym + "|" + iv, st = cmpStore(key);
+  const { t0 } = map, view = map.view, pw = W2 - (axW.cmp = Math.max(40, Math.ceil(ctx.measureText(fmt(+latest[sym] || 0)).width) + 9)), step = (pw - padR(pw)) / cfg.view, dx = map.dx * step / map.step, top = 8, bot = base - (sigOn ? 18 : 0), key = sym + "|" + iv, st = cmpStore(key);
   const times = [], cs = [];
   const extra = 0;
   for (let i = 0; i < view + extra; i++) { const T = B + (t0 + i * msM - A) * kk; times.push(T); cs.push(findCandle(st, T, ms)); }
@@ -2056,7 +2057,7 @@ const motion = { vx: 0, vy: 0, which: "main", zoom: null };
 function stopMotion() { motion.vx = motion.vy = 0; motion.zoom = null; }
 function goLatest() { stopMotion(); const ch = cur(); ch.offset = 0; ch.fo = 0; cfg.view = CANDLES; yz.main = yz.cmp = 1; yo.main = yo.cmp = 0; save(); dirty = true; }
 const resetY = which => { stopMotion(); yz[which] = 1; yo[which] = 0; dirty = true; };   // 가격 칸 두 번 누르기: 위아래로 늘린 것만 원래대로
-const onAxis = (p, which) => map && p[0] > wOf(which) - 70;   // 오른쪽 가격 칸
+const onAxis = (p, which) => map && p[0] > wOf(which) - axW[which];   // 오른쪽 가격 칸
 const clampView = v => Math.max(MIN_VIEW, Math.min(MAX_VIEW, v));
 const anchorOf = x => cur().offF() + cfg.view - x / ((map.pw - padR(map.pw)) / cfg.view);     // 화면 x 지점에 있는 캔들 자리 (오른쪽 끝에서 몇 칸째)
 function setView(nv, x, c) {                             // 캔들 자리 c 가 화면 x 지점에 오도록 nv 칸으로
@@ -2128,7 +2129,7 @@ cv.addEventListener("pointermove", e => {
   } else if (drag && !drag.pinch && map) {
     if (Math.abs(p[0] - drag.x0) > 4 || Math.abs(p[1] - drag.y0) > 4) drag.moved = true;
     if (drag.moved) {
-      cur().setOffset(drag.o0 + (p[0] - drag.x0) * (map.pw / Math.max(1, wOf(which) - 70)) / map.step); lastDrag = Date.now();
+      cur().setOffset(drag.o0 + (p[0] - drag.x0) * (map.pw / Math.max(1, wOf(which) - axW[which])) / map.step); lastDrag = Date.now();
       if (drag.tr) { const now = performance.now(); drag.tr.push([now, p[0], p[1]]); while (drag.tr.length > 2 && now - drag.tr[0][0] > 90) drag.tr.shift(); }   // 놓을 때 속도를 재려고 최근 움직임만 기억
       const ym = ymap[which];                               // 세로 배율을 바꾼 상태면 위아래로도 이동
       if (yz[which] !== 1 && ym && drag.yo0 != null) yo[which] = drag.yo0 + (p[1] - drag.y0) / (ym.h || 1) * ym.span / ym.m0;
