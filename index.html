@@ -47,7 +47,6 @@
   .clock { color:var(--dim); font-variant-numeric:tabular-nums; margin-left:auto; align-self:center; font-size:13px; display:flex; align-items:baseline; gap:6px; }
   .clock .d { font-size:10.5px; }
   .clock b { font-weight:inherit; }
-  .clock b.fl { animation:ckfl .67s ease-out; }               /* 바뀐 자리만 잠깐 밝아졌다가 부드럽게 원래 색으로 */
   @keyframes ckfl { 0% { color:var(--dim); } 18% { color:var(--fg); } 100% { color:var(--dim); } }
   /* 큰 현재가 + 24시간 통계 */
   .stat { display:flex; gap:16px; padding:10px 16px; border-bottom:1px solid var(--line); align-items:flex-end; }
@@ -395,7 +394,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1208-S";
+const BUILD = "1208-T";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2586,7 +2585,7 @@ function frame() {
   if (d.getSeconds() !== lastSec) {                       // 1초마다: 시계 · 남은 시간 · 새 봉
     lastSec = d.getSeconds(); dirty = true; moveSliders(); apiPoll(); usTick(); posTick();
     const cv_ = [d.getHours(), d.getMinutes(), d.getSeconds(), d.getMonth() + 1, d.getDate()];   // 시 · 분 · 초 · 월 · 일: 바뀐 칸만 다시 쓰고 반짝임
-    clockParts.forEach((el, k) => { const v = pad(cv_[k]); if (el.textContent !== v) { const first = !el.textContent; el.textContent = v; if (!first) { el.classList.remove("fl"); void el.offsetWidth; el.classList.add("fl"); } } });
+    clockParts.forEach((el, k) => { const v = pad(cv_[k]); if (el.textContent !== v) el.textContent = v; });
     for (const s of TABS) if (latest[s] != null) charts[s].updateLive(+latest[s]);
     if (lastSec % 30 === 7 && wsH && wsH.readyState === 1) try { wsH.send('{"method":"ping"}'); } catch (e) {}
     if (cfg.sym === NAS && !cfg.cyc) hlDay();
