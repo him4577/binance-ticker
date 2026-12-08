@@ -394,7 +394,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1208-K";
+const BUILD = "1208-L";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1274,19 +1274,15 @@ function rrect(x1, y1, x2, y2, r, fill, stroke) {         // 모서리 둥근 �
   if (fill) { ctx.fillStyle = fill; ctx.fill(); }
   if (stroke) { ctx.strokeStyle = stroke; ctx.stroke(); }
 }
-function vSlots(t0, view, ms, pw) {                      // 세로 눈금선을 그을 칸 (시각 기준이라 끌면 같이 움직임)
-  const k = Math.max(1, Math.ceil(view / (pw > 900 ? 6 : pw > 560 ? 4 : 3))), base = Math.round(t0 / ms), out = [];
-  for (let i = 0; i < view; i++) if ((base + i) % k === 0) out.push(i);
+function vSlots(t0, view, ms, pw, ext) {                 // 세로 눈금선을 그을 칸 (시각 기준이라 끌면 같이 움직임)
+  // 간격은 날짜 글자가 서로 안 겹칠 만큼 (좁은 칸에서도). ext: 화면 양옆 바깥 칸도 포함 → 글자가 가장자리에서 잘린 채로 자연스럽게 들어오고 나감
+  const st = pw / view, k = Math.max(1, Math.ceil(view / (pw > 900 ? 6 : pw > 560 ? 4 : 3)), Math.ceil(88 / st)), base = Math.round(t0 / ms), out = [], e = ext ? Math.ceil(50 / st) : 0;
+  for (let i = -e; i < view + e; i++) if (((base + i) % k + k) % k === 0) out.push(i);
   return out;
 }
 function timeLabels(slots, step, pw, H, label) {         // 세로선 아래 날짜·시간
-  let lastR = -1e9;
-  for (const i of slots) {
-    const t = label(i), tw = ctx.measureText(t).width, cx = i * step + step / 2;
-    const x = Math.min(Math.max(cx, tw / 2 + 2), pw - tw / 2 - 2);
-    if (x - tw / 2 < lastR + 8) continue;
-    text(t, x, H - 8, AXT, "center"); lastR = x + tw / 2;
-  }
+  // 글자는 늘 자기 세로선 바로 아래 (가장자리에 붙여 두지 않음) → 차트를 끌면 같이 움직이고, 오른쪽 가격 칸·왼쪽 끝에서는 잘림
+  for (const i of slots) text(label(i), i * step + step / 2, H - 8, AXT, "center");
 }
 function text(t, x, y, col, align = "left", base = "middle") { ctx.fillStyle = col; ctx.textAlign = align; ctx.textBaseline = base; ctx.fillText(t, x, y); }
 function line(x1, y1, x2, y2, col, dash) { ctx.strokeStyle = col; ctx.setLineDash(dash || []); ctx.beginPath(); ctx.moveTo(x1 + .5, y1 + .5); ctx.lineTo(x2 + .5, y2 + .5); ctx.stroke(); ctx.setLineDash([]); }
@@ -1622,7 +1618,7 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
     ctx.font = FONT.replace("500 11px", "600 9px"); text(t, fx + 3, Math.max(cl(fcS[4]) - 2, top + 8), fcS[0] > 0 ? UP : fcS[0] < 0 ? DN : DIM, "right", "bottom"); ctx.font = FONT;
   }
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
-  const vs = vSlots(t0, view, ms, pw);
+  const vs = vSlots(t0, view, ms, pw, true);
   for (const i of vs) { const cx = Math.round(i * step + step / 2); line(cx, top - 6, cx, H - 16, GRID); }
   // 다이아 계산 (꺾임 신호도 같이 씀)
   const lastK = ch.candles[n - 1];
