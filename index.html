@@ -222,14 +222,10 @@
   #cal .ev.nw > span { padding:8px 0; }
   #cal .ev.nw em { font-style:normal; font-size:10px; font-weight:700; background:var(--chip); color:var(--fg); border-radius:3px; padding:1px 4px; margin-right:6px; vertical-align:1px; }
   #cal .ev.nw .n > b { font-weight:inherit; } #cal .ev.nw:active .n { color:var(--dim); }
-  /* 기사 창: 뉴스 줄을 누르면 앱을 떠나지 않고 원문 페이지가 위로 덮여 열림 (간단 요약이 맨 위) */
-  #art { position:fixed; left:0; right:0; top:0; bottom:0; z-index:80; background:var(--bg); display:none; flex-direction:column; padding-top:env(safe-area-inset-top, 0px); }
-  #art.on { display:flex; animation:artin .23s cubic-bezier(.22,1,.36,1); }
-  @keyframes artin { from { transform:translateY(24px); opacity:0; } }
-  #art .ah { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; padding:6px 10px; border-bottom:1px solid var(--line); font-size:13px; }
-  #art .ah span, #art .ah a { color:var(--fg); text-decoration:none; padding:7px 10px; border-radius:6px; cursor:pointer; font-weight:500; -webkit-tap-highlight-color:transparent; }
-  #art .ah span { background:var(--chip); }
-  #art iframe { flex:1 1 auto; width:100%; border:0; background:var(--bg); }
+  /* 뉴스 줄을 누르면 그 줄 아래로 작은 창이 펼쳐지고, 원문 페이지의 '간단 요약' 자리가 바로 보임 (화면은 그대로) */
+  #cal .ev.nw.open .n > b { font-weight:700; } #cal .ev.nw.open .r::after { background:var(--fg); border-color:var(--fg); }
+  #cal .ev.nw .x { grid-column:1 / 6; height:300px; margin:2px 0 10px; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--bg); }
+  #cal .ev.nw .x iframe { width:100%; border:0; display:block; }   /* 높이·위치는 줄마다 계산: 위 메뉴·제목은 창 위로, 아래 메뉴·말풍선은 창 아래로 밀어 '간단 요약'만 보이게 */
   #cal .ev.next .t { color:var(--fg); font-weight:700; } #cal .ev.next .r::after { background:var(--fg); border-color:var(--fg); }
   /* 지금 시각 선: 차트의 현재가 선과 같은 모양 (점선 + 표) */
   #cal .nowl { display:grid; grid-template-columns:40px 21px minmax(0,1fr) auto; align-items:center; height:26px; }
@@ -387,7 +383,7 @@
   </div>
 </div>
 <div id="pos-bg"></div>
-<div id="art"><div class="ah"><span id="art-x">닫기</span><a id="art-o" target="_blank" rel="noopener">원문 ›</a></div><iframe id="art-f" referrerpolicy="no-referrer"></iframe></div>
+
 <div id="cyc">
   <div class="head" id="mx"><span class="ivs"><span class="btn" data-m="cyc">Cycle</span><span class="btn" data-m="cal">Calendar</span><span class="btn" data-m="news">News</span><span class="btn" data-m="pick">PICK</span></span></div>
   <div id="cal"></div>
@@ -439,7 +435,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1209-G";
+const BUILD = "1209-H";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2358,13 +2354,22 @@ async function calLoad() {
 }
 // News · PICK = 블루밍비트 공식 RSS 의 제목·링크 (GitHub 가 10분마다 받아 둔 news.json). PICK 은 그쪽에서 PiCK 으로 표시한 글만
 const news = { rows: null, at: 0 };
-const art = { el: document.getElementById("art"), f: document.getElementById("art-f") };
-function artOpen(id) { const u = "https://bloomingbit.io/feed/news/" + id; document.getElementById("art-o").href = u; art.f.src = u; art.el.classList.add("on"); }
-function artClose() { art.el.classList.remove("on"); art.f.src = "about:blank"; }
-document.getElementById("art-x").onclick = artClose;
-cal.el.addEventListener("click", ev => { const row = ev.target.closest(".ev.nw"); if (row) artOpen(+row.dataset.id); });
+function newsToggle(row) {                                          // 한 번에 하나만 펼침. 다시 누르면 접힘
+  const was = row.classList.contains("open"), old = cal.el.querySelector(".ev.nw.open");
+  if (old) { old.classList.remove("open"); const x = old.querySelector(".x"); if (x) x.remove(); }
+  news.openId = 0;
+  if (was) return;
+  const x = document.createElement("div"); x.className = "x";
+  // 원문 페이지에서 '간단 요약' 상자가 시작하는 높이를 제목 줄 수로 어림 (제목 2줄일 때 약 261px, 한 줄에 28px)
+  const title = row.querySelector("b").textContent, wsum = [...title].reduce((a, c) => a + (c.charCodeAt(0) > 0x2e7f ? 1 : c === " " || c === "." || c === "," || c === "'" || c === '"' ? 0.3 : 0.56), 0);
+  const perLine = 16.5 * Math.max(0.6, (cal.el.clientWidth - 28 - 48) / 299), lines = Math.max(1, Math.ceil(wsum / perLine)), off = 261 + 28 * (lines - 2) - 6;
+  x.innerHTML = `<iframe referrerpolicy="no-referrer" style="height:${300 + off + 125}px;margin-top:${-off}px" src="https://bloomingbit.io/feed/news/${+row.dataset.id}"></iframe>`;
+  row.appendChild(x); row.classList.add("open"); news.openId = +row.dataset.id;
+}
+cal.el.addEventListener("click", ev => { if (ev.target.closest(".x")) return; const row = ev.target.closest(".ev.nw"); if (row) newsToggle(row); });
 function newsDraw() {
   const rows = news.rows; if (!rows) return;
+  if (news.openId && cal.el.querySelector(".ev.nw.open")) return;   // 펼쳐 보는 동안에는 목록을 다시 그리지 않음 (창이 새로 열리지 않게)
   const p2 = v => String(v).padStart(2, "0"), WD = "일월화수목금토", today = new Date().toDateString(), only = cfg.mx === "pick";
   let day = "", h = "";
   for (const e of rows) {
