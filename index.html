@@ -221,12 +221,15 @@
   #cal .ev.nw .n { grid-column:3 / 6; font-size:13.5px; font-weight:500; line-height:1.4; padding-right:0; }
   #cal .ev.nw > span { padding:8px 0; }
   #cal .ev.nw em { font-style:normal; font-size:10px; font-weight:700; background:var(--chip); color:var(--fg); border-radius:3px; padding:1px 4px; margin-right:6px; vertical-align:1px; }
-  #cal .ev.nw .x { display:none; margin-top:6px; color:var(--dim); font-size:12.5px; font-weight:400; line-height:1.55; }
-  #cal .ev.nw.open > .t { align-self:start; padding-top:10px; } #cal .ev.nw.open .r::after { top:19px; }
-  #cal .ev.nw.open .x { display:block; } #cal .ev.nw.open .n > b { font-weight:700; }
-  #cal .ev.nw .n > b { font-weight:inherit; }
-  #cal .ev.nw .x a { color:var(--fg); text-decoration:none; margin-left:6px; white-space:nowrap; }
-  #cal .ev.nw.open .r::after { background:var(--fg); border-color:var(--fg); }
+  #cal .ev.nw .n > b { font-weight:inherit; } #cal .ev.nw:active .n { color:var(--dim); }
+  /* 기사 창: 뉴스 줄을 누르면 앱을 떠나지 않고 원문 페이지가 위로 덮여 열림 (간단 요약이 맨 위) */
+  #art { position:fixed; left:0; right:0; top:0; bottom:0; z-index:80; background:var(--bg); display:none; flex-direction:column; padding-top:env(safe-area-inset-top, 0px); }
+  #art.on { display:flex; animation:artin .23s cubic-bezier(.22,1,.36,1); }
+  @keyframes artin { from { transform:translateY(24px); opacity:0; } }
+  #art .ah { flex:0 0 auto; display:flex; align-items:center; justify-content:space-between; padding:6px 10px; border-bottom:1px solid var(--line); font-size:13px; }
+  #art .ah span, #art .ah a { color:var(--fg); text-decoration:none; padding:7px 10px; border-radius:6px; cursor:pointer; font-weight:500; -webkit-tap-highlight-color:transparent; }
+  #art .ah span { background:var(--chip); }
+  #art iframe { flex:1 1 auto; width:100%; border:0; background:var(--bg); }
   #cal .ev.next .t { color:var(--fg); font-weight:700; } #cal .ev.next .r::after { background:var(--fg); border-color:var(--fg); }
   /* 지금 시각 선: 차트의 현재가 선과 같은 모양 (점선 + 표) */
   #cal .nowl { display:grid; grid-template-columns:40px 21px minmax(0,1fr) auto; align-items:center; height:26px; }
@@ -384,6 +387,7 @@
   </div>
 </div>
 <div id="pos-bg"></div>
+<div id="art"><div class="ah"><span id="art-x">닫기</span><a id="art-o" target="_blank" rel="noopener">원문 ›</a></div><iframe id="art-f" referrerpolicy="no-referrer"></iframe></div>
 <div id="cyc">
   <div class="head" id="mx"><span class="ivs"><span class="btn" data-m="cyc">Cycle</span><span class="btn" data-m="cal">Calendar</span><span class="btn" data-m="news">News</span><span class="btn" data-m="pick">PICK</span></span></div>
   <div id="cal"></div>
@@ -435,7 +439,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1209-F";
+const BUILD = "1209-G";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2353,13 +2357,12 @@ async function calLoad() {
   } catch (e) { cal.at = Date.now() - 25 * 60e3; }                 // 못 읽었으면 5분 뒤 다시
 }
 // News · PICK = 블루밍비트 공식 RSS 의 제목·링크 (GitHub 가 10분마다 받아 둔 news.json). PICK 은 그쪽에서 PiCK 으로 표시한 글만
-const news = { rows: null, at: 0, open: new Set() };
-cal.el.addEventListener("click", ev => {                            // 뉴스 줄을 누르면 펼치기/접기 (원문 링크는 그대로 열림)
-  if (ev.target.closest("a")) return;
-  const row = ev.target.closest(".ev.nw"); if (!row) return;
-  const id = +row.dataset.id; news.open.has(id) ? news.open.delete(id) : news.open.add(id);
-  row.classList.toggle("open"); cal.html = null;
-});
+const news = { rows: null, at: 0 };
+const art = { el: document.getElementById("art"), f: document.getElementById("art-f") };
+function artOpen(id) { const u = "https://bloomingbit.io/feed/news/" + id; document.getElementById("art-o").href = u; art.f.src = u; art.el.classList.add("on"); }
+function artClose() { art.el.classList.remove("on"); art.f.src = "about:blank"; }
+document.getElementById("art-x").onclick = artClose;
+cal.el.addEventListener("click", ev => { const row = ev.target.closest(".ev.nw"); if (row) artOpen(+row.dataset.id); });
 function newsDraw() {
   const rows = news.rows; if (!rows) return;
   const p2 = v => String(v).padStart(2, "0"), WD = "일월화수목금토", today = new Date().toDateString(), only = cfg.mx === "pick";
@@ -2368,7 +2371,7 @@ function newsDraw() {
     if (only && !e.p) continue;
     const d = new Date(e.ts), ds = d.toDateString();
     if (ds !== day) { day = ds; h += `<div class="day${ds === today ? " now" : ""}"><span class="d">${p2(d.getMonth() + 1)}/${p2(d.getDate())} (${WD[d.getDay()]})</span></div>`; }
-    h += `<div class="ev nw${news.open.has(e.id) ? " open" : ""}" data-id="${e.id}"><span class="t">${p2(d.getHours())}:${p2(d.getMinutes())}</span><span class="r"></span><span class="n">${e.p && !only ? "<em>PiCK</em>" : ""}<b>${calEsc(e.t)}</b><div class="x">${calEsc(e.d || "")}${e.d && e.d.length >= 140 ? "…" : ""}<a href="https://bloomingbit.io/feed/news/${e.id}" target="_blank" rel="noopener">원문 ›</a></div></span></div>`;
+    h += `<div class="ev nw" data-id="${e.id}"><span class="t">${p2(d.getHours())}:${p2(d.getMinutes())}</span><span class="r"></span><span class="n">${e.p && !only ? "<em>PiCK</em>" : ""}<b>${calEsc(e.t)}</b></span></div>`;
   }
   if (cal.html !== h) cal.el.innerHTML = cal.html = h;
   if (cal.jump) { cal.el.scrollTop = 0; cal.jump = false; }
