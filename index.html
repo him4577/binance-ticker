@@ -435,7 +435,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1209-H";
+const BUILD = "1209-I";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -3090,6 +3090,7 @@ requestAnimationFrame(render);
   addEventListener("touchstart", e => {
     y0 = null;
     if (busy || e.touches.length !== 1 || e.target.closest("canvas, input, .ed")) return;
+    const sc = e.target.closest("#cal"); if (sc && sc.scrollTop > 0) return;   // 목록을 내려 본 상태에서 위로 올리는 것은 스크롤 (맨 위에 닿은 뒤 다시 당겨야 새로고침)
     y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; dec = false;
   }, { passive: true });
   addEventListener("touchmove", e => {
