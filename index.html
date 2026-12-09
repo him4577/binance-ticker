@@ -200,17 +200,24 @@
   #px-CYCLE { min-width:0; }
   /* Macro 탭 = Cycle + Calendar(미국 중요 일정) 묶음 */
   #cyc #mx { border-bottom:1px solid var(--line); }
-  #cal { display:none; flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:2px 14px 16px; font-variant-numeric:tabular-nums; }
+  #cal { display:none; flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:6px 14px 16px; font-variant-numeric:tabular-nums; }
   #cyc.cal > #cal { display:block; } #cyc.cal > .stat, #cyc.cal > .head:not(#mx), #cyc.cal > #cy-wrap { display:none; }
-  #cal .day { color:var(--dim); font-size:12px; font-weight:500; padding:14px 0 5px; border-bottom:1px solid var(--line); }
+  #cal .day { color:var(--dim); font-size:12px; font-weight:500; padding:16px 0 6px; }
   #cal .day.now { color:var(--fg); font-weight:700; }
-  #cal .ev { display:flex; align-items:baseline; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:13.5px; }
-  #cal .ev .t { flex:0 0 auto; width:40px; color:var(--dim); font-size:12.5px; }
-  #cal .ev .n { flex:1 1 auto; min-width:0; font-weight:500; white-space:normal; }
-  #cal .ev .v { flex:0 0 auto; display:grid; grid-template-columns:auto auto; gap:1px 7px; font-size:11px; text-align:right; }
-  #cal .ev .v .k { color:var(--dim); text-align:left; }
-  #cal .ev.past { opacity:.42; }
-  #cal .ev.next .t { color:var(--up); font-weight:700; }
+  #cal .ev { display:flex; align-items:baseline; gap:12px; padding:9px 0; border-top:1px solid var(--line); }
+  #cal .ev .t { flex:0 0 auto; width:38px; color:var(--dim); font-size:12.5px; font-weight:500; }
+  #cal .ev .b { flex:1 1 auto; min-width:0; }
+  #cal .ev .n { font-size:14px; font-weight:700; white-space:normal; }
+  #cal .ev .v { display:flex; gap:6px; margin-top:3px; font-size:12.5px; font-weight:500; }
+  #cal .ev .v .k { color:var(--dim); } #cal .ev .v span + .k { margin-left:8px; }
+  #cal .ev.past { opacity:.4; }
+  #cal .ev.next .t { color:var(--fg); font-weight:700; }
+  /* 지금 시각 선: 차트의 현재가 선과 같은 모양 (점선 + 표) */
+  #cal .nowl { display:flex; align-items:center; gap:0; height:20px; position:relative; z-index:1; font-size:11px; font-weight:500; }
+  #cal .nowl::before { content:""; position:absolute; left:0; right:0; top:50%; border-top:1px dashed var(--up); opacity:.8; }
+  #cal .nowl + .ev { border-top:0; padding-top:5px; } #cal .nowl + .day { padding-top:8px; }
+  #cal .nowl b { position:relative; background:var(--bg); color:var(--up); border:1px solid var(--up); border-radius:3px; padding:1px 5px; font-weight:500; }
+  #cal .nowl i { position:relative; margin-left:auto; background:var(--bg); color:var(--dim); font-style:normal; padding:0 0 0 8px; }
   #cy-leg .chip { display:inline-flex; align-items:center; gap:5px; padding:3px 9px; color:var(--fg); }
   #cy-leg .chip i { width:7px; height:7px; border-radius:1px; display:inline-block; transform:rotate(45deg); }   /* 다이아 모양 */
   #cyc .head { flex-wrap:nowrap; } #cyc .ivs { flex:0 0 auto; } #cyc .tools { flex:1 1 auto; justify-content:flex-end; min-width:0; }   /* 왼쪽 BTC·ETH, 오른쪽 연도 */
@@ -409,7 +416,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1209-A";
+const BUILD = "1209-B";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2299,14 +2306,21 @@ const cal = { rows: null, at: 0, el: document.getElementById("cal") };
 const calEsc = v => String(v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function calDraw() {
   const rows = cal.rows; if (!rows) return;
-  const now = Date.now(), p2 = v => String(v).padStart(2, "0"), WD = "일월화수목금토", today = new Date().toDateString();
-  const nxt = rows.find(e => e.ts > now); let day = "", h = "";
+  const now = Date.now(), p2 = v => String(v).padStart(2, "0"), WD = "일월화수목금토", nd = new Date(), today = nd.toDateString();
+  const nxt = rows.find(e => e.ts > now), left = nxt ? Math.floor((nxt.ts - now) / 6e4) : 0;
+  const nowl = `<div class="nowl"><b>${p2(nd.getHours())}:${p2(nd.getMinutes())}</b>${nxt ? `<i>${left >= 1440 ? Math.floor(left / 1440) + "d " : ""}${left >= 60 ? Math.floor(left % 1440 / 60) + "h " : ""}${left % 60}m</i>` : ""}</div>`;
+  let day = "", h = "", put = false;
   for (const e of rows) {
     const d = new Date(e.ts), ds = d.toDateString();
-    if (ds !== day) { day = ds; h += `<div class="day${ds === today ? " now" : ""}">${p2(d.getMonth() + 1)}/${p2(d.getDate())} (${WD[d.getDay()]})</div>`; }
+    if (ds !== day) {
+      if (e === nxt && day !== today) { h += nowl; put = true; }   // 다음 일정이 다른 날이면 그 날짜 위에, 오늘 일정 사이면 그 줄 위에
+      day = ds; h += `<div class="day${ds === today ? " now" : ""}">${p2(d.getMonth() + 1)}/${p2(d.getDate())} (${WD[d.getDay()]})</div>`;
+    }
+    if (e === nxt && !put) { h += nowl; put = true; }
     const v = (e.forecast ? `<span class="k">예상</span><span>${calEsc(e.forecast)}</span>` : "") + (e.previous ? `<span class="k">이전</span><span>${calEsc(e.previous)}</span>` : "");
-    h += `<div class="ev${e.ts <= now ? " past" : e === nxt ? " next" : ""}"><span class="t">${p2(d.getHours())}:${p2(d.getMinutes())}</span><span class="n">${calEsc(calName(e.title))}</span><span class="v">${v}</span></div>`;
+    h += `<div class="ev${e.ts <= now ? " past" : e === nxt ? " next" : ""}"><span class="t">${p2(d.getHours())}:${p2(d.getMinutes())}</span><span class="b"><div class="n">${calEsc(calName(e.title))}</div>${v ? `<div class="v">${v}</div>` : ""}</span></div>`;
   }
+  if (!put) h += nowl;
   if (cal.html !== h) cal.el.innerHTML = cal.html = h;
 }
 async function calLoad() {
