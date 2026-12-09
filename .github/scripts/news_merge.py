@@ -16,7 +16,7 @@ for it in ET.parse(rss_path).getroot().iter("item"):
         continue
     i = int(m.group(1))
     ts = int(email.utils.parsedate_to_datetime(it.findtext("pubDate")).timestamp() * 1000)
-    items[i] = {"id": i, "t": (it.findtext("title") or "").strip(), "ts": ts, "p": items.get(i, {}).get("p", 0)}
+    items[i] = dict(items.get(i, {}), id=i, t=(it.findtext("title") or "").strip(), ts=ts, p=items.get(i, {}).get("p", 0))
 
 try:                                                    # PiCK: 실시간 목록의 배지 + 위쪽 PiCK 묶음
     page = open(home_path, encoding="utf-8").read()
@@ -35,6 +35,20 @@ except Exception as e:
     print("home skipped:", e)
 
 rows = sorted(items.values(), key=lambda e: -e["ts"])
+
+# 미리보기 글: 기사 페이지가 공유용으로 내놓는 짧은 소개(og:description, 150자 안팎)만. 한 번에 최대 N건, 1초 간격
+import urllib.request, time
+N = int(sys.argv[3]) if len(sys.argv) > 3 else 6
+todo = [e for e in rows[:60] if "d" not in e][:N]
+for e in todo:
+    try:
+        req = urllib.request.Request("https://bloomingbit.io/feed/news/%d" % e["id"], headers={"User-Agent": "Mozilla/5.0 (personal RSS reader)"})
+        page = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace")
+        m = re.search(r'<meta[^>]*property="og:description"[^>]*content="([^"]*)"', page)
+        e["d"] = html.unescape(m.group(1)).strip()[:200] if m else ""
+    except Exception as x:
+        print("skip", e["id"], x)
+    time.sleep(1)
 keep = rows[:80] + [e for e in rows[80:] if e["p"]][:40]
 json.dump(keep, open("news.json", "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 print(len(old), "->", len(keep), "picks", sum(e["p"] for e in keep))
