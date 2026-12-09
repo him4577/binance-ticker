@@ -198,6 +198,19 @@
   body.cyc > .stat, body.cyc > .head, body.cyc > #wrap { display:none; }
   body.cyc > #cyc { display:flex; }
   #px-CYCLE { min-width:0; }
+  /* Macro 탭 = Cycle + Calendar(미국 중요 일정) 묶음 */
+  #cyc #mx { border-bottom:1px solid var(--line); }
+  #cal { display:none; flex:1; min-height:0; overflow-y:auto; -webkit-overflow-scrolling:touch; padding:2px 14px 16px; font-variant-numeric:tabular-nums; }
+  #cyc.cal > #cal { display:block; } #cyc.cal > .stat, #cyc.cal > .head:not(#mx), #cyc.cal > #cy-wrap { display:none; }
+  #cal .day { color:var(--dim); font-size:12px; font-weight:500; padding:14px 0 5px; border-bottom:1px solid var(--line); }
+  #cal .day.now { color:var(--fg); font-weight:700; }
+  #cal .ev { display:flex; align-items:baseline; gap:10px; padding:8px 0; border-bottom:1px solid var(--line); font-size:13.5px; }
+  #cal .ev .t { flex:0 0 auto; width:40px; color:var(--dim); font-size:12.5px; }
+  #cal .ev .n { flex:1 1 auto; min-width:0; font-weight:500; white-space:normal; }
+  #cal .ev .v { flex:0 0 auto; display:grid; grid-template-columns:auto auto; gap:1px 7px; font-size:11px; text-align:right; }
+  #cal .ev .v .k { color:var(--dim); text-align:left; }
+  #cal .ev.past { opacity:.42; }
+  #cal .ev.next .t { color:var(--up); font-weight:700; }
   #cy-leg .chip { display:inline-flex; align-items:center; gap:5px; padding:3px 9px; color:var(--fg); }
   #cy-leg .chip i { width:7px; height:7px; border-radius:1px; display:inline-block; transform:rotate(45deg); }   /* 다이아 모양 */
   #cyc .head { flex-wrap:nowrap; } #cyc .ivs { flex:0 0 auto; } #cyc .tools { flex:1 1 auto; justify-content:flex-end; min-width:0; }   /* 왼쪽 BTC·ETH, 오른쪽 연도 */
@@ -264,7 +277,7 @@
   <div class="coin" data-s="BTCUSDT"><span class="sym">BTC</span><span class="px" id="px-BTCUSDT">…</span></div>
   <div class="coin" data-s="ETHUSDT"><span class="sym">ETH</span><span class="px" id="px-ETHUSDT">…</span></div>
   <div class="coin" data-s="NAS100"><span class="sym">NAS100</span><span class="px" id="px-NAS100">…</span></div>
-  <div class="coin" id="tab-cyc"><span class="sym">Cycle</span><span class="px" id="px-CYCLE"></span></div>
+  <div class="coin" id="tab-cyc"><span class="sym">Macro</span><span class="px" id="px-CYCLE"></span></div>
   <i id="tabbar"></i>
   <span class="clock" id="clock"><span class="t"><b></b>:<b></b>:<b></b></span><span class="d"><b></b>/<b></b></span></span>
 </div>
@@ -346,6 +359,8 @@
 </div>
 <div id="pos-bg"></div>
 <div id="cyc">
+  <div class="head" id="mx"><span class="ivs"><span class="btn" data-m="cyc">Cycle</span><span class="btn" data-m="cal">Calendar</span></span></div>
+  <div id="cal"></div>
   <div class="stat">
     <div class="l">
       <div class="name" style="cursor:default"><span>Cycle Low Multiple</span><span class="tag" id="cy-tag">BTC</span></div>
@@ -394,7 +409,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1208-T";
+const BUILD = "1209-A";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2270,7 +2285,48 @@ const setSym = s => {
 };
 document.getElementById("title-box").onclick = () => Date.now() - tabSwipe.at > 400 && setSym(TABS[(TABS.indexOf(cfg.sym) + 1) % TABS.length]);
 for (const el of document.querySelectorAll(".coin[data-s]")) el.onclick = () => setSym(el.dataset.s);
-document.getElementById("tab-cyc").onclick = () => { if (cfg.cyc) return; viewGhost(1); cfg.cyc = true; save(); paintButtons(); cyShow(); cyDraw(); viewAnim(1); };
+document.getElementById("tab-cyc").onclick = () => { if (cfg.cyc) return; viewGhost(1); cfg.cyc = true; save(); paintButtons(); cyShow(); cyDraw(); viewAnim(1); if (cfg.mx === "cal") calLoad(); };
+// ----- Macro 탭 안의 Cycle ↔ Calendar -----
+// Calendar = 미국 · 중요도 최고 일정 (이번 주). GitHub 가 하루 몇 번 받아 둔 calendar.json 을 읽음 (바이낸스 요청과 무관)
+const CAL_KO = { "Federal Funds Rate": "기준금리 결정", "FOMC Statement": "FOMC 성명", "FOMC Economic Projections": "FOMC 경제 전망", "FOMC Press Conference": "FOMC 기자회견", "FOMC Meeting Minutes": "FOMC 의사록",
+  "CPI m/m": "CPI 전월비", "CPI y/y": "CPI 전년비", "Core CPI m/m": "근원 CPI 전월비", "Core CPI y/y": "근원 CPI 전년비", "PPI y/y": "PPI 전년비", "Core PPI y/y": "근원 PPI 전년비", "Core PCE Price Index y/y": "근원 PCE 물가 전년비", "PPI m/m": "PPI 전월비", "Core PPI m/m": "근원 PPI 전월비", "Core PCE Price Index m/m": "근원 PCE 물가 전월비",
+  "Non-Farm Employment Change": "비농업 고용", "Unemployment Rate": "실업률", "Average Hourly Earnings m/m": "시간당 평균임금 전월비", "Unemployment Claims": "신규 실업수당 청구", "ADP Non-Farm Employment Change": "ADP 민간 고용", "JOLTS Job Openings": "JOLTS 구인건수", "Employment Cost Index q/q": "고용비용지수 전분기비",
+  "Retail Sales m/m": "소매판매 전월비", "Core Retail Sales m/m": "근원 소매판매 전월비", "ISM Manufacturing PMI": "ISM 제조업 PMI", "ISM Services PMI": "ISM 서비스업 PMI", "Flash Manufacturing PMI": "제조업 PMI 속보치", "Flash Services PMI": "서비스업 PMI 속보치",
+  "Advance GDP q/q": "GDP 속보치 전분기비", "Prelim GDP q/q": "GDP 잠정치 전분기비", "Final GDP q/q": "GDP 확정치 전분기비", "CB Consumer Confidence": "CB 소비자신뢰지수", "Prelim UoM Consumer Sentiment": "미시간대 소비자심리 잠정치", "Prelim UoM Inflation Expectations": "미시간대 기대인플레 잠정치",
+  "Empire State Manufacturing Index": "뉴욕 연은 제조업지수", "Philly Fed Manufacturing Index": "필라델피아 연은 제조업지수", "Bank Holiday": "휴장", "Presidential Election": "대통령 선거" };
+const calName = t => CAL_KO[t] || (/^Fed Chair \S+ Speaks$/.test(t) ? "연준 의장 발언" : /^Fed Chair \S+ Testifies$/.test(t) ? "연준 의장 의회 증언" : /^President \S+ Speaks$/.test(t) ? "대통령 발언" : t);
+const cal = { rows: null, at: 0, el: document.getElementById("cal") };
+const calEsc = v => String(v).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function calDraw() {
+  const rows = cal.rows; if (!rows) return;
+  const now = Date.now(), p2 = v => String(v).padStart(2, "0"), WD = "일월화수목금토", today = new Date().toDateString();
+  const nxt = rows.find(e => e.ts > now); let day = "", h = "";
+  for (const e of rows) {
+    const d = new Date(e.ts), ds = d.toDateString();
+    if (ds !== day) { day = ds; h += `<div class="day${ds === today ? " now" : ""}">${p2(d.getMonth() + 1)}/${p2(d.getDate())} (${WD[d.getDay()]})</div>`; }
+    const v = (e.forecast ? `<span class="k">예상</span><span>${calEsc(e.forecast)}</span>` : "") + (e.previous ? `<span class="k">이전</span><span>${calEsc(e.previous)}</span>` : "");
+    h += `<div class="ev${e.ts <= now ? " past" : e === nxt ? " next" : ""}"><span class="t">${p2(d.getHours())}:${p2(d.getMinutes())}</span><span class="n">${calEsc(calName(e.title))}</span><span class="v">${v}</span></div>`;
+  }
+  if (cal.html !== h) cal.el.innerHTML = cal.html = h;
+}
+async function calLoad() {
+  calDraw();
+  if (Date.now() - cal.at < 30 * 60e3) return;                     // 30분에 한 번만 다시 읽음
+  cal.at = Date.now();
+  try {
+    const r = await fetch("calendar.json?t=" + Math.floor(Date.now() / 6e5), { cache: "no-store" }); if (!r.ok) throw 0;
+    cal.rows = (await r.json()).filter(e => e.country === "USD" && e.impact === "High").map(e => Object.assign({ ts: Date.parse(e.date) }, e)).filter(e => e.ts).sort((a, b) => a.ts - b.ts);
+    calDraw();
+  } catch (e) { cal.at = Date.now() - 25 * 60e3; }                 // 못 읽었으면 5분 뒤 다시
+}
+function setMx(m) {
+  cfg.mx = m === "cal" ? "cal" : "cyc"; save();
+  document.getElementById("cyc").classList.toggle("cal", cfg.mx === "cal");
+  for (const b of document.querySelectorAll("#mx .btn")) b.classList.toggle("on", b.dataset.m === cfg.mx);
+  if (cfg.mx === "cal") calLoad(); else cy.dirty = true;
+}
+for (const b of document.querySelectorAll("#mx .btn")) b.onclick = () => setMx(b.dataset.m);
+setInterval(() => { if (cfg.cyc && cfg.mx === "cal" && !document.hidden) calLoad(); }, 30e3);
 // 위쪽 숫자 영역(가격·펀딩·거래량)을 옆으로 밀면 탭 이동: 왼쪽으로 밀면 다음 탭, 오른쪽으로 밀면 앞 탭 (끝에서는 그대로)
 const tabSwipe = { at: 0 };
 for (const el of document.querySelectorAll(".stat")) {
@@ -2887,6 +2943,7 @@ function cyDraw() {
   document.addEventListener("visibilitychange", () => { if (!document.hidden && cfg.cyc) { cy.dirty = true; cyLoad(); } });
   setInterval(() => { if (cfg.cyc && !document.hidden) { cy.dirty = true; cyLoad(); } }, 1000);
   if (cfg.cyc) cyShow();
+  setMx(cfg.mx);
 }
 function render(t) {
   const gap = (t || 0) - lastFrameT;
