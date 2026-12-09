@@ -45,7 +45,7 @@
   @keyframes viewin { from { opacity:0; transform:translateX(var(--vx, 0px)); } }
   .px { font-size:13px; font-weight:500; font-variant-numeric:tabular-nums; min-width:62px; display:inline-block; }
   .clock { color:var(--dim); font-variant-numeric:tabular-nums; margin-left:auto; align-self:center; font-size:13px; display:flex; align-items:baseline; gap:6px; }
-  .clock .d { font-size:10.5px; }
+  .clock .d { font-size:10.5px; order:-1; }   /* 날짜 먼저, 시간 뒤 */
   .clock b { font-weight:inherit; }
   @keyframes ckfl { 0% { color:var(--dim); } 18% { color:var(--fg); } 100% { color:var(--dim); } }
   /* 큰 현재가 + 24시간 통계 */
@@ -435,7 +435,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1209-J";
+const BUILD = "1210-A";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
