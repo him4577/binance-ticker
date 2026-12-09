@@ -1,0 +1,34 @@
+name: data
+on:
+  schedule:
+    - cron: "3,13,23,33,43,53 * * * *"   # news (official RSS)
+    - cron: "7 */6 * * *"                 # calendar
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: data
+  cancel-in-progress: false
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: News (titles and links only)
+        if: github.event.schedule != '7 */6 * * *'
+        run: |
+          UA="Mozilla/5.0 (personal RSS reader)"
+          curl -fsS -A "$UA" -o /tmp/rss.xml https://bloomingbit.io/rss.xml
+          curl -fsS -A "$UA" -o /tmp/home.html https://bloomingbit.io/ || echo > /tmp/home.html
+          python3 .github/scripts/news_merge.py /tmp/rss.xml /tmp/home.html
+      - name: Calendar (this week, US high impact)
+        if: github.event.schedule == '7 */6 * * *' || github.event_name == 'workflow_dispatch'
+        run: |
+          curl -fsS -A "Mozilla/5.0" -o /tmp/new.json https://nfs.faireconomy.media/ff_calendar_thisweek.json
+          python3 .github/scripts/cal_merge.py /tmp/new.json
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add calendar.json news.json
+          git diff --cached --quiet || (git commit -m "Update data" && git pull --rebase && git push)

@@ -216,6 +216,12 @@
   #cal .ev .n { font-size:14px; font-weight:700; white-space:normal; padding-right:8px; }
   #cal .ev .v { text-align:right; font-size:13px; font-weight:500; }
   #cal .ev.past { opacity:.4; }
+  /* News · PICK: 같은 시간 │ 세로선 틀, 제목만 (누르면 원문) */
+  #cal a.ev { color:inherit; text-decoration:none; -webkit-tap-highlight-color:transparent; }
+  #cal a.ev .n { grid-column:3 / 6; font-size:13.5px; font-weight:500; line-height:1.4; padding-right:0; }
+  #cal a.ev > span { padding:8px 0; }
+  #cal a.ev:active .n { color:var(--dim); }
+  #cal a.ev em { font-style:normal; font-size:10px; font-weight:700; background:var(--chip); color:var(--fg); border-radius:3px; padding:1px 4px; margin-right:6px; vertical-align:1px; }
   #cal .ev.next .t { color:var(--fg); font-weight:700; } #cal .ev.next .r::after { background:var(--fg); border-color:var(--fg); }
   /* 지금 시각 선: 차트의 현재가 선과 같은 모양 (점선 + 표) */
   #cal .nowl { display:grid; grid-template-columns:40px 21px minmax(0,1fr) auto; align-items:center; height:26px; }
@@ -374,7 +380,7 @@
 </div>
 <div id="pos-bg"></div>
 <div id="cyc">
-  <div class="head" id="mx"><span class="ivs"><span class="btn" data-m="cyc">Cycle</span><span class="btn" data-m="cal">Calendar</span></span></div>
+  <div class="head" id="mx"><span class="ivs"><span class="btn" data-m="cyc">Cycle</span><span class="btn" data-m="cal">Calendar</span><span class="btn" data-m="news">News</span><span class="btn" data-m="pick">PICK</span></span></div>
   <div id="cal"></div>
   <div class="stat">
     <div class="l">
@@ -424,7 +430,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1209-D";
+const BUILD = "1209-E";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2300,7 +2306,7 @@ const setSym = s => {
 };
 document.getElementById("title-box").onclick = () => Date.now() - tabSwipe.at > 400 && setSym(TABS[(TABS.indexOf(cfg.sym) + 1) % TABS.length]);
 for (const el of document.querySelectorAll(".coin[data-s]")) el.onclick = () => setSym(el.dataset.s);
-document.getElementById("tab-cyc").onclick = () => { if (cfg.cyc) return; viewGhost(1); cfg.cyc = true; save(); paintButtons(); cyShow(); cyDraw(); viewAnim(1); if (cfg.mx === "cal") { cal.jump = true; calLoad(); } };
+document.getElementById("tab-cyc").onclick = () => { if (cfg.cyc) return; viewGhost(1); cfg.cyc = true; save(); paintButtons(); cyShow(); cyDraw(); viewAnim(1); if (cfg.mx !== "cyc") { cal.jump = true; mxLoad(); } };
 // ----- Macro 탭 안의 Cycle ↔ Calendar -----
 // Calendar = 미국 · 중요도 최고 일정 (이번 주). GitHub 가 하루 몇 번 받아 둔 calendar.json 을 읽음 (바이낸스 요청과 무관)
 const CAL_KO = { "Federal Funds Rate": "기준금리 결정", "FOMC Statement": "FOMC 성명", "FOMC Economic Projections": "FOMC 경제 전망", "FOMC Press Conference": "FOMC 기자회견", "FOMC Meeting Minutes": "FOMC 의사록",
@@ -2338,17 +2344,43 @@ async function calLoad() {
   try {
     const r = await fetch("calendar.json?t=" + Math.floor(Date.now() / 6e5), { cache: "no-store" }); if (!r.ok) throw 0;
     cal.rows = (await r.json()).filter(e => e.country === "USD" && e.impact === "High").map(e => Object.assign({ ts: Date.parse(e.date) }, e)).filter(e => e.ts).sort((a, b) => a.ts - b.ts);
-    calDraw();
+    if (cfg.mx === "cal") calDraw();
   } catch (e) { cal.at = Date.now() - 25 * 60e3; }                 // 못 읽었으면 5분 뒤 다시
 }
+// News · PICK = 블루밍비트 공식 RSS 의 제목·링크 (GitHub 가 10분마다 받아 둔 news.json). PICK 은 그쪽에서 PiCK 으로 표시한 글만
+const news = { rows: null, at: 0 };
+function newsDraw() {
+  const rows = news.rows; if (!rows) return;
+  const p2 = v => String(v).padStart(2, "0"), WD = "일월화수목금토", today = new Date().toDateString(), only = cfg.mx === "pick";
+  let day = "", h = "";
+  for (const e of rows) {
+    if (only && !e.p) continue;
+    const d = new Date(e.ts), ds = d.toDateString();
+    if (ds !== day) { day = ds; h += `<div class="day${ds === today ? " now" : ""}"><span class="d">${p2(d.getMonth() + 1)}/${p2(d.getDate())} (${WD[d.getDay()]})</span></div>`; }
+    h += `<a class="ev" href="https://bloomingbit.io/feed/news/${e.id}" target="_blank" rel="noopener"><span class="t">${p2(d.getHours())}:${p2(d.getMinutes())}</span><span class="r"></span><span class="n">${e.p && !only ? "<em>PiCK</em>" : ""}${calEsc(e.t)}</span></a>`;
+  }
+  if (cal.html !== h) cal.el.innerHTML = cal.html = h;
+  if (cal.jump) { cal.el.scrollTop = 0; cal.jump = false; }
+}
+async function newsLoad() {
+  newsDraw();
+  if (Date.now() - news.at < 2 * 60e3) return;                     // 2분에 한 번만 다시 읽음
+  news.at = Date.now();
+  try {
+    const r = await fetch("news.json?t=" + Math.floor(Date.now() / 12e4), { cache: "no-store" }); if (!r.ok) throw 0;
+    news.rows = (await r.json()).filter(e => e && e.id && e.ts).sort((a, b) => b.ts - a.ts);
+    if (cfg.mx === "news" || cfg.mx === "pick") newsDraw();
+  } catch (e) { news.at = Date.now() - 60e3; }
+}
+const mxLoad = () => cfg.mx === "cal" ? calLoad() : cfg.mx === "news" || cfg.mx === "pick" ? newsLoad() : 0;
 function setMx(m) {
-  cfg.mx = m === "cal" ? "cal" : "cyc"; save();
-  document.getElementById("cyc").classList.toggle("cal", cfg.mx === "cal");
+  cfg.mx = ["cal", "news", "pick"].includes(m) ? m : "cyc"; save();
+  document.getElementById("cyc").classList.toggle("cal", cfg.mx !== "cyc");
   for (const b of document.querySelectorAll("#mx .btn")) b.classList.toggle("on", b.dataset.m === cfg.mx);
-  if (cfg.mx === "cal") { cal.jump = true; calLoad(); } else cy.dirty = true;
+  if (cfg.mx === "cyc") cy.dirty = true; else { cal.html = null; cal.el.innerHTML = ""; cal.jump = true; mxLoad(); }
 }
 for (const b of document.querySelectorAll("#mx .btn")) b.onclick = () => setMx(b.dataset.m);
-setInterval(() => { if (cfg.cyc && cfg.mx === "cal" && !document.hidden) calLoad(); }, 30e3);
+setInterval(() => { if (cfg.cyc && cfg.mx !== "cyc" && !document.hidden) mxLoad(); }, 30e3);
 // 위쪽 숫자 영역(가격·펀딩·거래량)을 옆으로 밀면 탭 이동: 왼쪽으로 밀면 다음 탭, 오른쪽으로 밀면 앞 탭 (끝에서는 그대로)
 const tabSwipe = { at: 0 };
 for (const el of document.querySelectorAll(".stat")) {
