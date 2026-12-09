@@ -13,7 +13,7 @@ jobs:
       - name: Fetch this week's US high-impact events
         run: |
           curl -fsS -A "Mozilla/5.0" -o new.json https://nfs.faireconomy.media/ff_calendar_thisweek.json
-          python3 -c "import json; d=json.load(open('new.json',encoding='utf-8')); assert isinstance(d,list) and d; json.dump([e for e in d if e.get('country')=='USD' and e.get('impact')=='High'], open('calendar.json','w',encoding='utf-8'), ensure_ascii=False, indent=0)"
+          python3 .github/scripts/calendar.py new.json
           rm new.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

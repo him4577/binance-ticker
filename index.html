@@ -424,7 +424,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1209-C";
+const BUILD = "1209-D";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -2300,7 +2300,7 @@ const setSym = s => {
 };
 document.getElementById("title-box").onclick = () => Date.now() - tabSwipe.at > 400 && setSym(TABS[(TABS.indexOf(cfg.sym) + 1) % TABS.length]);
 for (const el of document.querySelectorAll(".coin[data-s]")) el.onclick = () => setSym(el.dataset.s);
-document.getElementById("tab-cyc").onclick = () => { if (cfg.cyc) return; viewGhost(1); cfg.cyc = true; save(); paintButtons(); cyShow(); cyDraw(); viewAnim(1); if (cfg.mx === "cal") calLoad(); };
+document.getElementById("tab-cyc").onclick = () => { if (cfg.cyc) return; viewGhost(1); cfg.cyc = true; save(); paintButtons(); cyShow(); cyDraw(); viewAnim(1); if (cfg.mx === "cal") { cal.jump = true; calLoad(); } };
 // ----- Macro 탭 안의 Cycle ↔ Calendar -----
 // Calendar = 미국 · 중요도 최고 일정 (이번 주). GitHub 가 하루 몇 번 받아 둔 calendar.json 을 읽음 (바이낸스 요청과 무관)
 const CAL_KO = { "Federal Funds Rate": "기준금리 결정", "FOMC Statement": "FOMC 성명", "FOMC Economic Projections": "FOMC 경제 전망", "FOMC Press Conference": "FOMC 기자회견", "FOMC Meeting Minutes": "FOMC 의사록",
@@ -2329,6 +2329,7 @@ function calDraw() {
   }
   if (!put) h += nowl;
   if (cal.html !== h) cal.el.innerHTML = cal.html = h;
+  if (cal.jump) { const nl = cal.el.querySelector(".nowl"); if (nl) { cal.el.scrollTop = Math.max(0, nl.offsetTop - cal.el.offsetTop - 84); cal.jump = false; } }   // 열 때: 지금 시각 줄이 위쪽에 오게 (지난 일정 두세 줄만 보임)
 }
 async function calLoad() {
   calDraw();
@@ -2344,7 +2345,7 @@ function setMx(m) {
   cfg.mx = m === "cal" ? "cal" : "cyc"; save();
   document.getElementById("cyc").classList.toggle("cal", cfg.mx === "cal");
   for (const b of document.querySelectorAll("#mx .btn")) b.classList.toggle("on", b.dataset.m === cfg.mx);
-  if (cfg.mx === "cal") calLoad(); else cy.dirty = true;
+  if (cfg.mx === "cal") { cal.jump = true; calLoad(); } else cy.dirty = true;
 }
 for (const b of document.querySelectorAll("#mx .btn")) b.onclick = () => setMx(b.dataset.m);
 setInterval(() => { if (cfg.cyc && cfg.mx === "cal" && !document.hidden) calLoad(); }, 30e3);
