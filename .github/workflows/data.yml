@@ -4,6 +4,9 @@ on:
     - cron: "3,13,23,33,43,53 * * * *"   # news (official RSS)
     - cron: "7 */6 * * *"                 # calendar
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/**']
 permissions:
   contents: write
 concurrency:
@@ -22,7 +25,7 @@ jobs:
           curl -fsS -A "$UA" -o /tmp/home.html https://bloomingbit.io/ || echo > /tmp/home.html
           python3 .github/scripts/news_merge.py /tmp/rss.xml /tmp/home.html
       - name: Calendar (this week, US high impact)
-        if: github.event.schedule == '7 */6 * * *' || github.event_name == 'workflow_dispatch'
+        if: github.event.schedule == '7 */6 * * *' || github.event_name != 'schedule'
         run: |
           curl -fsS -A "Mozilla/5.0" -o /tmp/new.json https://nfs.faireconomy.media/ff_calendar_thisweek.json
           python3 .github/scripts/cal_merge.py /tmp/new.json
