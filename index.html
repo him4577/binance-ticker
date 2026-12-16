@@ -435,7 +435,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1210-A";
+const BUILD = "1216-A";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1444,6 +1444,15 @@ function apiOrders(list, sym, p) {                        // 스탑·조건 주�
   }
   return out.sort((a, b) => b.trig - a.trig).slice(0, 6);
 }
+function apiLimits(list, sym, p) {                        // 걸어 둔 지정가 주문 → 같은 모양 (trig = 주문 가격, lim = 지정가)
+  const out = [];
+  for (const o of list) {
+    const px = +o.price, qty = (+o.origQty || 0) - (+o.executedQty || 0); if (o.type !== "LIMIT" || o.symbol !== sym || !(px > 0) || !(qty > 0)) continue;
+    if ((o.positionSide === "LONG" && p.side !== "L") || (o.positionSide === "SHORT" && p.side !== "S")) continue;
+    out.push({ lb: "Limit", name: "Limit", buy: o.side === "BUY", qty, trig: px, lim: true });
+  }
+  return out.sort((a, b) => b.trig - a.trig).slice(0, 6);
+}
 async function apiGet(path, extra) {                      // 서명한 조회 한 번
   const q = `${extra}recvWindow=10000&timestamp=${Date.now() + api.off}`, sig = await apiSign(api.s, q);
   const r = await fetch(`${API_URL}${path}?${q}&signature=${sig}`, { headers: { "X-MBX-APIKEY": api.k } });
@@ -1478,7 +1487,10 @@ async function apiPoll() {
       pos = apiParse(j); st = "ok"; const o2 = {};
       for (const sy of SYMS) if (pos[sy]) {                 // 포지션이 있는 코인만 스탑·조건 주문 조회 (없으면 요청 안 함). 실패하면 직전 값 유지
         o2[sy] = ord[sy] || [];
-        try { const o = await apiGet("/fapi/v1/openAlgoOrders", `symbol=${sy}&`); if (o.r.ok && Array.isArray(o.j)) o2[sy] = apiOrders(o.j, sy, pos[sy]); } catch (e) {}
+        let a = o2[sy].filter(x => !x.lim), b = o2[sy].filter(x => x.lim);
+        try { const o = await apiGet("/fapi/v1/openAlgoOrders", `symbol=${sy}&`); if (o.r.ok && Array.isArray(o.j)) a = apiOrders(o.j, sy, pos[sy]); } catch (e) {}
+        try { const o = await apiGet("/fapi/v1/openOrders", `symbol=${sy}&`); if (o.r.ok && Array.isArray(o.j)) b = apiLimits(o.j, sy, pos[sy]); } catch (e) {}   // 지정가 주문 (코인 하나 조회 = 가벼운 요청 1번)
+        o2[sy] = a.concat(b).sort((x, y) => y.trig - x.trig);
       }
       ord = o2;
       const now = Date.now();
@@ -2471,7 +2483,7 @@ document.getElementById("b-vs").onclick = () => cfg.sym !== NAS && setCompare(!c
       const sl = stopLiqs(sym, p);
       for (const o of posStops(sym, p)) {
         const sp = stopPnl(p, o), e = sl.find(x => x.o === o);
-        h += `<div class="po"><b class="${o.buy ? "up" : "dn"}">${o.name} / ${o.buy ? "Buy" : "Sell"}</b><span>${o.mark ? "Mark" : "Last"} Price ${o.ge ? "≥" : "≤"} ${fmt(o.trig)}</span><em>Amount (${base}) ${q3(o.qty)}</em><span class="${sp == null ? "" : cl(sp)}">${sp == null ? "" : "PnL " + fmtU(sp)}</span>${e ? `<em>Liq.Price after</em><span>${fmt(e.v)}</span>` : ""}</div>`;
+        h += `<div class="po"><b class="${o.buy ? "up" : "dn"}">${o.name} / ${o.buy ? "Buy" : "Sell"}</b><span>${o.lim ? "Price" : `${o.mark ? "Mark" : "Last"} Price ${o.ge ? "≥" : "≤"}`} ${fmt(o.trig)}</span><em>Amount (${base}) ${q3(o.qty)}</em><span class="${sp == null ? "" : cl(sp)}">${sp == null ? "" : "PnL " + fmtU(sp)}</span>${e ? `<em>Liq.Price after</em><span>${fmt(e.v)}</span>` : ""}</div>`;
       }
     }
     h = top + h; if (h !== card._h) card.innerHTML = card._h = h;
