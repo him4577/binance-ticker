@@ -94,5 +94,21 @@
 "impact": "High",
 "forecast": "0.0%",
 "previous": "0.2%"
+},
+{
+"title": "Core PCE Price Index m/m",
+"country": "USD",
+"date": "2026-12-23T08:30:00-05:00",
+"impact": "High",
+"forecast": "0.2%",
+"previous": "0.3%"
+},
+{
+"title": "Final GDP q/q",
+"country": "USD",
+"date": "2026-12-23T08:30:00-05:00",
+"impact": "High",
+"forecast": "4.3%",
+"previous": "4.3%"
 }
 ]
