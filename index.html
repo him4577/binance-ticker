@@ -96,6 +96,10 @@
   @media (max-width:400px) { .chead { gap:4px; } .chead .ct { gap:3px; } .chead .ct b { font-size:13px; } .chead .ct .v, .chead .ct .l { font-size:11.5px; } .chead .ct .l { margin-left:2px; } }
   .chead .x { margin-left:auto; color:var(--dim); cursor:pointer; padding:2px 6px; font-weight:400; }
   .chead .x:hover { color:var(--fg); }
+  /* Past 칸만의 봉 고르기 (위 차트와 같은 모양, 조금 작게) */
+  #civs { display:none; flex:0 0 auto; padding:1px 6px 2px; font-size:12px; }
+  #wrap.pp #civs { display:flex; }
+  #civs .btn { padding:3px 7px; font-size:12px; }
   .ed { display:none; position:absolute; top:28px; left:2px; z-index:5; background:#1e2329; border:1px solid #474d57; border-radius:8px; padding:10px 12px; font-size:12px; }
   .ed.on { display:grid; grid-template-columns:auto auto; gap:6px 8px; align-items:center; }
   .ed input { font:inherit; font-size:13px; width:150px; background:#2b3139; color:var(--fg); border:1px solid #474d57; border-radius:4px; padding:4px 6px; outline:none; }
@@ -262,6 +266,7 @@
     #cyc .head { padding:8px 12px 6px 10px; gap:6px; } #cyc .tools { padding:0; gap:1px; } #cyc .ivs .btn { padding:6px 9px; }
     #cy-leg .chip { padding:5px 5px; gap:5px; font-size:12px; }
     #wrap.vs { min-height:360px; }
+    #civs { padding:0 2px 1px; } #civs .btn { padding:5px 8px; font-size:12.5px; }
     /* Past 날짜 고르기: 아래에서 올라오는 창 (차트는 그 위로 줄어들어 바뀌는 게 바로 보임) */
     .ed { position:fixed; left:0; right:0; bottom:0; top:auto; z-index:41; background:#1e2329; border:0; border-radius:16px 16px 0 0;
           padding:8px 16px calc(env(safe-area-inset-bottom, 0px) + 16px); font-size:14px; text-align:left; font-weight:400; white-space:nowrap; }
@@ -337,6 +342,7 @@
   </div>
   <div id="cmp">
     <div class="chead"><span class="ct" id="ctitle"></span><span class="x" id="cclose">✕</span></div>
+    <span class="ivs" id="civs"></span>
     <canvas id="cv2"></canvas>
     <div class="ed" id="ced">
       <span class="grip"></span>
@@ -435,7 +441,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1216-A";
+const BUILD = "1223-A";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1980,11 +1986,11 @@ function pastAt(p, name, te) {                           // 시각 te 의 [중�
 function drawCompare() {
   ctx.font = FONT; ctx.lineWidth = 1; rect(0, 0, W2, H2, BGC);
   const ch = cur(), ivM = cfg.interval, msM = INTERVALS[ivM], A = parseLocal(cfg.cmpA), B = parseLocal(cfg.cmpB);
-  const iv = cfg.cmpK && cfg.cmpK[0] === ivM && INTERVALS[cfg.cmpK[1]] ? cfg.cmpK[1] : ivM, ms = INTERVALS[iv], kk = ms / msM;   // Match 가 다른 봉 단위로 찾았으면 아래 차트는 그 단위로 (위 한 칸 = 아래 한 칸)
+  const iv = cmpIv(), ms = INTERVALS[iv], kk = ms / msM;   // 아래 차트의 봉 (직접 골랐거나 Match 가 다른 봉 단위로 찾았으면 위와 다름: 위 한 칸 = 아래 한 칸)
   const sym = cfg.cmpOther ? other().sym : ch.sym;       // Past 칸의 코인: 위 차트와 같은 코인 또는 반대 코인 (제목의 코인 이름을 눌러 바꿈)
   const narrow = innerWidth < 520, t = sym + "|" + cfg.cmpB + "|" + cfg.cmpA + "|" + narrow + "|" + iv;
   const esc = v => { v = String(v).replace(/[<>&]/g, ""); return narrow ? v.replace(/^20(\d\d)-(\d\d)-(\d\d)/, "$1.$2.$3") : v; };   // 좁은 화면: 22.05.26 21:00
-  if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${sym}</b><span class="sw">⇄</span><span class="tag">PAST${iv !== ivM ? " " + iv : ""}</span><span class="v">${esc(cfg.cmpB)}</span><span class="l">Now</span><span class="v">${esc(cfg.cmpA)}</span>`; }
+  if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${sym}</b><span class="sw">⇄</span><span class="tag">PAST</span><span class="v">${esc(cfg.cmpB)}</span><span class="l">Now</span><span class="v">${esc(cfg.cmpA)}</span>`; paintCiv(); }
   if (!map) return;
   const sigOn = !!cfg.dia, base = H2 - 20;               // 고점·저점 막대: 위 차트와 같은 자리(캔들 아래 띠)에
   const { t0 } = map, view = map.view, pw = W2 - (axW.cmp = axFit(fmt(+latest[sym] || 0))), step = (pw - padR(pw)) / cfg.view, dx = map.dx * step / map.step, top = 8, bot = base - (sigOn ? 18 : 0), key = sym + "|" + iv, st = cmpStore(key);
@@ -2245,13 +2251,32 @@ for (const iv in INTERVALS) {
   b.onclick = () => { if (cfg.interval === iv) return; snapFade(); cfg.interval = iv; save(); paintButtons(); ivShow(true); for (const s of SYMS) charts[s].reset(); if (nasNeed()) charts[NAS].reset(); };
   ivBox.appendChild(b);
 }
-function ivShow(smooth) {                                 // 고른 봉 버튼이 줄 가운데쯤 오게 (줄이 화면보다 길 때)
-  const b = ivBox.querySelector(".btn.on"); if (!b || ivBox.scrollWidth <= ivBox.clientWidth + 1) return;
-  const from = ivBox.scrollLeft, to = Math.max(0, Math.min(ivBox.scrollWidth - ivBox.clientWidth, b.offsetLeft - (ivBox.clientWidth - b.offsetWidth) / 2));
-  if (!smooth || Math.abs(to - from) < 2) { ivBox.scrollLeft = to; return; }
-  const t0 = performance.now(), mv = t => { const q = Math.min(1, (t - t0) / 220); ivBox.scrollLeft = from + (to - from) * (1 - (1 - q) ** 3); if (q < 1) requestAnimationFrame(mv); };
+function ivShow(smooth, box = ivBox) {                    // 고른 봉 버튼이 줄 가운데쯤 오게 (줄이 화면보다 길 때)
+  const b = box.querySelector(".btn.on"); if (!b || box.scrollWidth <= box.clientWidth + 1) return;
+  const from = box.scrollLeft, to = Math.max(0, Math.min(box.scrollWidth - box.clientWidth, b.offsetLeft - (box.clientWidth - b.offsetWidth) / 2));
+  if (!smooth || Math.abs(to - from) < 2) { box.scrollLeft = to; return; }
+  const t0 = performance.now(), mv = t => { const q = Math.min(1, (t - t0) / 220); box.scrollLeft = from + (to - from) * (1 - (1 - q) ** 3); if (q < 1) requestAnimationFrame(mv); };
   requestAnimationFrame(mv);
 }
+// Past 칸만의 봉 고르기: 같은 모양이 더 짧거나 긴 시간에 만들어졌을 때 봉을 달리해서 길이를 맞춰 봄 (위 차트 봉을 바꾸면 다시 같은 봉으로)
+const civBox = document.getElementById("civs");
+const cmpIv = () => cfg.cmpK && cfg.cmpK[0] === cfg.interval && INTERVALS[cfg.cmpK[1]] ? cfg.cmpK[1] : cfg.interval;
+for (const iv in INTERVALS) {
+  const b = document.createElement("span"); b.className = "btn"; b.textContent = IV_LABEL[iv] || iv; b.dataset.iv = iv;
+  b.onclick = () => cmpSetIv(iv);
+  civBox.appendChild(b);
+}
+function cmpSetIv(iv) {                                   // 봉 바꾸기: 화면 오른쪽 끝(지금 자리)의 과거 시점은 그대로 두고 봉 길이만 바뀌게 → 기준 날짜(A·B)를 그 자리로 옮겨 둠
+  const old = cmpIv(), ivM = cfg.interval, msM = INTERVALS[ivM]; if (old === iv) return;
+  const A = parseLocal(cfg.cmpA), B = parseLocal(cfg.cmpB), now = Math.floor(Date.now() / msM) * msM;
+  const T = map ? Math.min(map.t0 + (map.view - 1) * msM, now) : now, nb = Math.floor((B + (T - A) * INTERVALS[old] / msM) / INTERVALS[iv]) * INTERVALS[iv];   // 새 봉의 시작 시각에 맞춤
+  if (isFinite(T) && isFinite(nb)) {
+    if (!cfg.cmpPrev) cfg.cmpPrev = [cfg.cmpA, cfg.cmpB, cfg.cmpK || null];   // 날짜 창의 Reset 으로 되돌릴 수 있게
+    cfg.cmpA = fmtLocal(T); cfg.cmpB = fmtLocal(nb);
+  }
+  cfg.cmpK = iv === ivM ? null : [ivM, iv]; closeEditor(); save(); paintCiv(true); dirty = true;
+}
+function paintCiv(smooth) { const on = cmpIv(); for (const b of civBox.children) b.classList.toggle("on", b.dataset.iv === on); ivShow(smooth, civBox); }
 // 고른 탭·봉을 따라 미끄러지는 표시 (위 탭의 노란 줄, 봉 버튼의 바탕)
 const ivPill = document.createElement("i"); ivPill.className = "pill"; ivBox.appendChild(ivPill);
 const tabBar = document.getElementById("tabbar");
@@ -2298,7 +2323,7 @@ function paintButtons() {
   document.getElementById("b-dual").classList.toggle("on", cfg.dual);
   document.getElementById("b-log").classList.toggle("on", cfg.log);
   document.getElementById("b-pos").classList.toggle("on", !!(posOf(cfg.sym) && !posOf(cfg.sym).off));
-  wrapEl.classList.toggle("vs", !!(cfg.compare || cfg.dual || cfg.nas)); wrapEl.classList.toggle("vp", !!(cfg.compare || cfg.dual)); wrapEl.classList.toggle("vn", !!cfg.nas);
+  wrapEl.classList.toggle("vs", !!(cfg.compare || cfg.dual || cfg.nas)); wrapEl.classList.toggle("vp", !!(cfg.compare || cfg.dual)); wrapEl.classList.toggle("vn", !!cfg.nas); wrapEl.classList.toggle("pp", !!cfg.compare && !cfg.dual); paintCiv();
   document.getElementById("title").textContent = cfg.sym;
   document.getElementById("s-base").textContent = cfg.sym.replace("USDT", "");
   for (const el of document.querySelectorAll(".coin[data-s]")) el.classList.toggle("on", !cfg.cyc && el.dataset.s === cfg.sym);
