@@ -99,7 +99,8 @@
   /* Past 칸만의 봉 고르기 (위 차트와 같은 모양, 조금 작게) */
   #civs { display:none; flex:0 0 auto; padding:1px 6px 2px; font-size:12px; }
   #wrap.pp #civs { display:flex; }
-  #civs .btn { padding:3px 7px; font-size:12px; }
+  #civs .btn { padding:3px 7px; font-size:12px; font-variant-numeric:tabular-nums; }
+  #civs .btn.dis { opacity:.3; pointer-events:none; }
   .ed { display:none; position:absolute; top:28px; left:2px; z-index:5; background:#1e2329; border:1px solid #474d57; border-radius:8px; padding:10px 12px; font-size:12px; }
   .ed.on { display:grid; grid-template-columns:auto auto; gap:6px 8px; align-items:center; }
   .ed input { font:inherit; font-size:13px; width:150px; background:#2b3139; color:var(--fg); border:1px solid #474d57; border-radius:4px; padding:4px 6px; outline:none; }
@@ -441,7 +442,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1223-A";
+const BUILD = "1223-B";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1986,9 +1987,9 @@ function pastAt(p, name, te) {                           // 시각 te 의 [중�
 function drawCompare() {
   ctx.font = FONT; ctx.lineWidth = 1; rect(0, 0, W2, H2, BGC);
   const ch = cur(), ivM = cfg.interval, msM = INTERVALS[ivM], A = parseLocal(cfg.cmpA), B = parseLocal(cfg.cmpB);
-  const iv = cmpIv(), ms = INTERVALS[iv], kk = ms / msM;   // 아래 차트의 봉 (직접 골랐거나 Match 가 다른 봉 단위로 찾았으면 위와 다름: 위 한 칸 = 아래 한 칸)
+  const sp = cmpNow(), iv = sp.iv, ms = sp.ms, kk = sp.r, bms = INTERVALS[iv], syn = !sp.nat;   // 아래 차트의 봉 길이 = 위 봉 × 배율 (위 한 칸 = 아래 한 칸). syn: 거래소에 없는 길이 → 재료 봉(iv)을 합쳐서 만듦
   const sym = cfg.cmpOther ? other().sym : ch.sym;       // Past 칸의 코인: 위 차트와 같은 코인 또는 반대 코인 (제목의 코인 이름을 눌러 바꿈)
-  const narrow = innerWidth < 520, t = sym + "|" + cfg.cmpB + "|" + cfg.cmpA + "|" + narrow + "|" + iv;
+  const narrow = innerWidth < 520, t = sym + "|" + cfg.cmpB + "|" + cfg.cmpA + "|" + narrow + "|" + iv + "|" + ms + "|" + ivM;
   const esc = v => { v = String(v).replace(/[<>&]/g, ""); return narrow ? v.replace(/^20(\d\d)-(\d\d)-(\d\d)/, "$1.$2.$3") : v; };   // 좁은 화면: 22.05.26 21:00
   if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${sym}</b><span class="sw">⇄</span><span class="tag">PAST</span><span class="v">${esc(cfg.cmpB)}</span><span class="l">Now</span><span class="v">${esc(cfg.cmpA)}</span>`; paintCiv(); }
   if (!map) return;
@@ -1996,11 +1997,13 @@ function drawCompare() {
   const { t0 } = map, view = map.view, pw = W2 - (axW.cmp = axFit(fmt(+latest[sym] || 0))), step = (pw - padR(pw)) / cfg.view, dx = map.dx * step / map.step, top = 8, bot = base - (sigOn ? 18 : 0), key = sym + "|" + iv, st = cmpStore(key);
   const times = [], cs = [];
   const extra = 0;
-  for (let i = 0; i < view + extra; i++) { const T = B + (t0 + i * msM - A) * kk; times.push(T); cs.push(findCandle(st, T, ms)); }
-  const showDia = cfg.dia && !!DIA_RULES[iv];
+  const slotT = j => B + Math.round((t0 + j * msM - A) * kk), cand = j => syn ? cmpAgg(st, slotT(j), slotT(j + 1)) : findCandle(st, slotT(j), ms);
+  for (let i = 0; i < view + extra; i++) { times.push(slotT(i)); cs.push(cand(i)); }
+  const showDia = cfg.dia && !syn && !!DIA_RULES[iv], warmN = syn ? PIV.WARM + 40 : DIA_PAST_WARM, skey = key + "|" + ms + "|" + slotT(0) % ms;
   if (!cmp.fetching && Date.now() >= cmp.retryAt) {
-    const now = Date.now(), need = sigOn ? [times[0] - DIA_PAST_WARM * ms, ...times] : times;   // 다이아·막대: 지표가 자리 잡도록 화면 앞의 봉도
-    const miss = need.filter(T => !findCandle(st, T, ms) && T <= now && !st.spans.some(([s, e]) => s <= T && T <= e));
+    const now = Date.now(), need = sigOn ? [times[0] - warmN * ms] : [];   // 다이아·막대: 지표가 자리 잡도록 화면 앞의 봉도
+    for (let i = 0; i < times.length; i++) { need.push(times[i]); if (syn) need.push(slotT(i + 1) - 1); }   // (합쳐 만드는 봉: 칸의 처음과 끝 재료 봉까지)
+    const miss = need.filter(T => !findCandle(st, T, bms) && T <= now && !st.spans.some(([s, e]) => s <= T && T <= e));
     if (miss.length) cmpFetch(key, Math.min(...miss), Math.max(...miss));
   }
   const have = cs.filter(Boolean);
@@ -2052,9 +2055,12 @@ function drawCompare() {
   }
   ctx.restore();
   if (sigOn) {                                           // 과거 구간의 고점·저점 막대 (위 차트와 같은 계산). 화면이 바뀔 때만, 보이는 칸만 계산
-    const first = have[0][0], last = have[have.length - 1][0], pk = [key, first, last, st.keys.length].join();
+    const first = have[0][0], last = have[have.length - 1][0], pk = [skey, first, last, st.keys.length].join();
     if (pk !== cmp.pivKey) {
-      const from = first - DIA_PAST_WARM * ms, to = last + (PIV.W + 1) * ms, seq = st.keys.filter(t => t >= from && t <= to).map(t => st.rows.get(t));
+      const from = first - DIA_PAST_WARM * ms, to = last + (PIV.W + 1) * ms;
+      let seq;
+      if (syn) { seq = []; for (let j = -warmN; j <= view + PIV.W; j++) { const c = cand(j); if (c && c[0] <= to) seq.push(c); } }   // 합쳐 만든 봉으로 같은 계산
+      else seq = st.keys.filter(t => t >= from && t <= to).map(t => st.rows.get(t));
       let e0 = 0; while (e0 < seq.length && seq[e0][0] < first) e0++;
       const [pv, pst] = pivCalc(seq, new Map(), Math.max(0, e0 - PIV.W - 1));
       for (const [t, v] of pivLive(seq, pst)) pv.set(t, v);   // 맨 끝 몇 봉은 뒤 봉이 없으니 그때 보였을 모습으로
@@ -2082,7 +2088,7 @@ function drawCompare() {
     if (k >= 0 && k < view) { const cx = Math.round(k * step + step / 2); line(cx, top - 4, cx, bot + 4, col, [3, 3]); }
   }
   line(-step, base + 4, pw + step, base + 4, GRID);
-  timeLabels(vs, step, pw, H2, i => fmtTimeY(times[i]));
+  timeLabels(vs, step, pw, H2, i => fmtTimeY(cs[i] ? cs[i][0] : times[i]));
   ctx.restore();
   // 십자선: 위·아래 어느 쪽에 있어도 같은 칸에 세로선 + 그 칸의 과거 캔들 OHLC · 날짜
   if (!mouse) return;
@@ -2258,25 +2264,61 @@ function ivShow(smooth, box = ivBox) {                    // 고른 봉 버튼�
   const t0 = performance.now(), mv = t => { const q = Math.min(1, (t - t0) / 220); box.scrollLeft = from + (to - from) * (1 - (1 - q) ** 3); if (q < 1) requestAnimationFrame(mv); };
   requestAnimationFrame(mv);
 }
-// Past 칸만의 봉 고르기: 같은 모양이 더 짧거나 긴 시간에 만들어졌을 때 봉을 달리해서 길이를 맞춰 봄 (위 차트 봉을 바꾸면 다시 같은 봉으로)
+// Past 칸의 길이 배율: 아래 차트의 봉 길이 = 위 차트 봉 × 배율 (같은 모양이 더 짧거나 긴 시간에 만들어졌을 때 길이를 맞춰 봄)
+//  · 거래소에 없는 봉 길이(예: 15분 × 1.5 = 22분 30초)는 더 짧은 봉을 합쳐서 만듦 · 1분보다 짧아지는 배율은 고를 수 없음
 const civBox = document.getElementById("civs");
-const cmpIv = () => cfg.cmpK && cfg.cmpK[0] === cfg.interval && INTERVALS[cfg.cmpK[1]] ? cfg.cmpK[1] : cfg.interval;
-for (const iv in INTERVALS) {
-  const b = document.createElement("span"); b.className = "btn"; b.textContent = IV_LABEL[iv] || iv; b.dataset.iv = iv;
-  b.onclick = () => cmpSetIv(iv);
+const CMP_RATIOS = [[1 / 5, "1/5"], [1 / 4, "1/4"], [1 / 3, "1/3"], [1 / 2, "1/2"], [1, "1"], [1.5, "1.5"], [2, "2"], [2.5, "2.5"], [3, "3"], [4, "4"], [5, "5"]];
+function cmpWant() {                                      // 골라 둔 배율 (예전 저장값 [위 봉, 아래 봉] 도 읽음)
+  const k = cfg.cmpK;
+  if (Array.isArray(k)) return k[0] === cfg.interval && INTERVALS[k[1]] ? INTERVALS[k[1]] / INTERVALS[k[0]] : 1;
+  return k > 0 ? +k : 1;
+}
+function cmpSpec(r) {                                     // 배율 r 로 그릴 때: 아래 봉 길이 ms, 합칠 재료 봉 iv (nat = 거래소 봉을 그대로 씀). 1분보다 짧으면 null
+  const ivM = cfg.interval, ms = Math.round(INTERVALS[ivM] * r);
+  if (Math.abs(r - 1) < 1e-9) return { r: 1, ms: INTERVALS[ivM], iv: ivM, nat: true };
+  if (ms < 60e3) return null;
+  let exact = null, near = "1m";
+  for (const iv in INTERVALS) {
+    const b = INTERVALS[iv]; if (iv === "3d" || iv === "1w" || b > ms) continue;
+    if (ms % b === 0 && ms / b <= 40) exact = iv;        // 딱 나누어떨어지는 가장 긴 봉
+    if (b <= ms / 7) near = iv;                           // 아니면 한 칸에 7개쯤 들어가는 봉을 시간 순서대로 나눠 담음
+  }
+  const iv = exact || near;
+  return { r, ms, iv, nat: INTERVALS[iv] === ms };
+}
+const cmpNow = () => cmpSpec(cmpWant()) || cmpSpec(1);
+for (const [r, lb] of CMP_RATIOS) {
+  const b = document.createElement("span"); b.className = "btn"; b.textContent = lb; b._r = r;
+  b.onclick = () => cmpSetR(r);
   civBox.appendChild(b);
 }
-function cmpSetIv(iv) {                                   // 봉 바꾸기: 화면 오른쪽 끝(지금 자리)의 과거 시점은 그대로 두고 봉 길이만 바뀌게 → 기준 날짜(A·B)를 그 자리로 옮겨 둠
-  const old = cmpIv(), ivM = cfg.interval, msM = INTERVALS[ivM]; if (old === iv) return;
+function cmpSetR(r) {                                     // 배율 바꾸기: 화면 오른쪽 끝(지금 자리)의 과거 시점은 그대로 두고 길이만 바뀌게 → 기준 날짜(A·B)를 그 자리로 옮겨 둠
+  const old = cmpNow(), nw = cmpSpec(r), msM = INTERVALS[cfg.interval]; if (!nw || Math.abs(old.r - r) < 1e-9) return;
   const A = parseLocal(cfg.cmpA), B = parseLocal(cfg.cmpB), now = Math.floor(Date.now() / msM) * msM;
-  const T = map ? Math.min(map.t0 + (map.view - 1) * msM, now) : now, nb = Math.floor((B + (T - A) * INTERVALS[old] / msM) / INTERVALS[iv]) * INTERVALS[iv];   // 새 봉의 시작 시각에 맞춤
+  const T = map ? Math.min(map.t0 + (map.view - 1) * msM, now) : now, nb = B + (T - A) * old.r;
   if (isFinite(T) && isFinite(nb)) {
     if (!cfg.cmpPrev) cfg.cmpPrev = [cfg.cmpA, cfg.cmpB, cfg.cmpK || null];   // 날짜 창의 Reset 으로 되돌릴 수 있게
     cfg.cmpA = fmtLocal(T); cfg.cmpB = fmtLocal(nb);
   }
-  cfg.cmpK = iv === ivM ? null : [ivM, iv]; closeEditor(); save(); paintCiv(true); dirty = true;
+  cfg.cmpK = r === 1 ? null : r; closeEditor(); save(); paintCiv(true); dirty = true;
 }
-function paintCiv(smooth) { const on = cmpIv(); for (const b of civBox.children) b.classList.toggle("on", b.dataset.iv === on); ivShow(smooth, civBox); }
+function paintCiv(smooth) {
+  const on = cmpNow().r;
+  for (const b of civBox.children) { b.classList.toggle("on", Math.abs(b._r - on) < 1e-9); b.classList.toggle("dis", !cmpSpec(b._r)); }
+  ivShow(smooth, civBox);
+}
+function cmpAgg(st, T, T2) {                              // 재료 봉을 [T, T2) 만큼 합친 봉 하나 (없으면 null)
+  const c = st.agg || (st.agg = new Map()); if (st.aggN !== st.keys.length) { c.clear(); st.aggN = st.keys.length; }
+  const id = T + "|" + T2; let v = c.get(id); if (v !== undefined) return v;
+  const ks = st.keys; let lo = 0, hi = ks.length; while (lo < hi) { const m = (lo + hi) >> 1; if (ks[m] < T) lo = m + 1; else hi = m; }
+  v = null;
+  for (let i = lo; i < ks.length && ks[i] < T2; i++) {
+    const k = st.rows.get(ks[i]);
+    if (!v) v = [T, k[1], k[2], k[3], k[4], +k[5] || 0]; else { if (k[2] > v[2]) v[2] = k[2]; if (k[3] < v[3]) v[3] = k[3]; v[4] = k[4]; v[5] += +k[5] || 0; }
+  }
+  if (c.size > 30000) c.clear();
+  c.set(id, v); return v;
+}
 // 고른 탭·봉을 따라 미끄러지는 표시 (위 탭의 노란 줄, 봉 버튼의 바탕)
 const ivPill = document.createElement("i"); ivPill.className = "pill"; ivBox.appendChild(ivPill);
 const tabBar = document.getElementById("tabbar");
@@ -2707,7 +2749,7 @@ cedMatch.onclick = async () => {
   if (!ced.classList.contains("on")) return;                // 받는 동안 창을 닫았으면 날짜는 건드리지 않음
   if (!r) { cedMatch.classList.add("dis"); setTimeout(() => cedMatch.classList.remove("dis"), 500); return; }
   if (!cfg.cmpPrev) cfg.cmpPrev = [cfg.cmpA, cfg.cmpB, cfg.cmpK || null];   // 처음 추천 받기 전의 내 날짜를 기억 → Reset 으로 되돌림
-  cfg.cmpK = r[3] === cfg.interval ? null : [cfg.interval, r[3]];
+  cfg.cmpK = r[3] === cfg.interval ? null : INTERVALS[r[3]] / INTERVALS[cfg.interval];
   cedA.value = toField(fmtLocal(r[0])); cedB.value = toField(fmtLocal(r[1])); liveApply(); save(); cedPaint();
 };
 cedReset.onclick = () => {
