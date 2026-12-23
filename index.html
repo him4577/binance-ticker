@@ -442,7 +442,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1223-B";
+const BUILD = "1223-C";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1991,7 +1991,7 @@ function drawCompare() {
   const sym = cfg.cmpOther ? other().sym : ch.sym;       // Past 칸의 코인: 위 차트와 같은 코인 또는 반대 코인 (제목의 코인 이름을 눌러 바꿈)
   const narrow = innerWidth < 520, t = sym + "|" + cfg.cmpB + "|" + cfg.cmpA + "|" + narrow + "|" + iv + "|" + ms + "|" + ivM;
   const esc = v => { v = String(v).replace(/[<>&]/g, ""); return narrow ? v.replace(/^20(\d\d)-(\d\d)-(\d\d)/, "$1.$2.$3") : v; };   // 좁은 화면: 22.05.26 21:00
-  if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${sym}</b><span class="sw">⇄</span><span class="tag">PAST</span><span class="v">${esc(cfg.cmpB)}</span><span class="l">Now</span><span class="v">${esc(cfg.cmpA)}</span>`; paintCiv(); }
+  if (t !== ctitleTxt) { ctitleTxt = t; document.getElementById("ctitle").innerHTML = `<b>${sym}</b><span class="sw">⇄</span><span class="tag">PAST${Array.isArray(cfg.cmpK) && kk !== 1 ? " " + (IV_LABEL[cfg.cmpK[1]] || cfg.cmpK[1]) : ""}</span><span class="v">${esc(cfg.cmpB)}</span><span class="l">Now</span><span class="v">${esc(cfg.cmpA)}</span>`; paintCiv(); }
   if (!map) return;
   const sigOn = !!cfg.dia, base = H2 - 20;               // 고점·저점 막대: 위 차트와 같은 자리(캔들 아래 띠)에
   const { t0 } = map, view = map.view, pw = W2 - (axW.cmp = axFit(fmt(+latest[sym] || 0))), step = (pw - padR(pw)) / cfg.view, dx = map.dx * step / map.step, top = 8, bot = base - (sigOn ? 18 : 0), key = sym + "|" + iv, st = cmpStore(key);
@@ -2265,13 +2265,18 @@ function ivShow(smooth, box = ivBox) {                    // 고른 봉 버튼�
   requestAnimationFrame(mv);
 }
 // Past 칸의 길이 배율: 아래 차트의 봉 길이 = 위 차트 봉 × 배율 (같은 모양이 더 짧거나 긴 시간에 만들어졌을 때 길이를 맞춰 봄)
-//  · 거래소에 없는 봉 길이(예: 15분 × 1.5 = 22분 30초)는 더 짧은 봉을 합쳐서 만듦 · 1분보다 짧아지는 배율은 고를 수 없음
+//  · 거래소에 없는 봉 길이(예: 15분 × 1.2 = 18분)는 더 짧은 봉을 통째로 합쳐서 만듦 (3분봉 6개)
+//  · 고를 수 있는 배율은 1~2 사이에서 "봉이 딱 나누어떨어지는 것"만 → 위 차트 봉에 따라 줄이 바뀜 (분봉은 0.2 간격, 시간봉 이상은 0.25 간격)
 const civBox = document.getElementById("civs");
-const CMP_RATIOS = [[1 / 5, "1/5"], [1 / 4, "1/4"], [1 / 3, "1/3"], [1 / 2, "1/2"], [1, "1"], [1.5, "1.5"], [2, "2"], [2.5, "2.5"], [3, "3"], [4, "4"], [5, "5"]];
-function cmpWant() {                                      // 골라 둔 배율 (예전 저장값 [위 봉, 아래 봉] 도 읽음)
+const CMP_SETS = { a: [[1, "1"], [2, "2"]], b: [[1, "1"], [4 / 3, "1.33"], [5 / 3, "1.67"], [2, "2"]], c: [[1, "1"], [1.2, "1.2"], [1.4, "1.4"], [1.6, "1.6"], [1.8, "1.8"], [2, "2"]],
+                   d: [[1, "1"], [1.25, "1.25"], [1.5, "1.5"], [1.75, "1.75"], [2, "2"]], e: [[1, "1"], [1.5, "1.5"], [2, "2"]] };
+const cmpRatios = () => CMP_SETS[{ "1m": "a", "3m": "b", "3d": "b", "5m": "c", "15m": "c", "1w": "e" }[cfg.interval] || "d"];
+function cmpWant() {                                      // 지금 쓸 배율. 숫자 = 직접 고른 배율 (위 차트 봉을 바꿔 그 배율이 줄에 없으면 가장 가까운 것) / [위 봉, 아래 봉] = Match 가 찾은 봉 (그 위 봉에서만)
   const k = cfg.cmpK;
   if (Array.isArray(k)) return k[0] === cfg.interval && INTERVALS[k[1]] ? INTERVALS[k[1]] / INTERVALS[k[0]] : 1;
-  return k > 0 ? +k : 1;
+  if (!(k > 0)) return 1;
+  let best = 1; for (const [r] of cmpRatios()) if (Math.abs(r - k) < Math.abs(best - k) - 1e-9) best = r;
+  return best;
 }
 function cmpSpec(r) {                                     // 배율 r 로 그릴 때: 아래 봉 길이 ms, 합칠 재료 봉 iv (nat = 거래소 봉을 그대로 씀). 1분보다 짧으면 null
   const ivM = cfg.interval, ms = Math.round(INTERVALS[ivM] * r);
@@ -2287,11 +2292,6 @@ function cmpSpec(r) {                                     // 배율 r 로 그릴
   return { r, ms, iv, nat: INTERVALS[iv] === ms };
 }
 const cmpNow = () => cmpSpec(cmpWant()) || cmpSpec(1);
-for (const [r, lb] of CMP_RATIOS) {
-  const b = document.createElement("span"); b.className = "btn"; b.textContent = lb; b._r = r;
-  b.onclick = () => cmpSetR(r);
-  civBox.appendChild(b);
-}
 function cmpSetR(r) {                                     // 배율 바꾸기: 화면 오른쪽 끝(지금 자리)의 과거 시점은 그대로 두고 길이만 바뀌게 → 기준 날짜(A·B)를 그 자리로 옮겨 둠
   const old = cmpNow(), nw = cmpSpec(r), msM = INTERVALS[cfg.interval]; if (!nw || Math.abs(old.r - r) < 1e-9) return;
   const A = parseLocal(cfg.cmpA), B = parseLocal(cfg.cmpB), now = Math.floor(Date.now() / msM) * msM;
@@ -2303,6 +2303,10 @@ function cmpSetR(r) {                                     // 배율 바꾸기: �
   cfg.cmpK = r === 1 ? null : r; closeEditor(); save(); paintCiv(true); dirty = true;
 }
 function paintCiv(smooth) {
+  if (civBox._iv !== cfg.interval) {                      // 위 차트 봉이 바뀌면 그 봉에 맞는 배율로 줄을 다시 만듦
+    civBox._iv = cfg.interval; civBox.textContent = "";
+    for (const [r, lb] of cmpRatios()) { const b = document.createElement("span"); b.className = "btn"; b.textContent = lb; b._r = r; b.onclick = () => cmpSetR(r); civBox.appendChild(b); }
+  }
   const on = cmpNow().r;
   for (const b of civBox.children) { b.classList.toggle("on", Math.abs(b._r - on) < 1e-9); b.classList.toggle("dis", !cmpSpec(b._r)); }
   ivShow(smooth, civBox);
@@ -2749,7 +2753,7 @@ cedMatch.onclick = async () => {
   if (!ced.classList.contains("on")) return;                // 받는 동안 창을 닫았으면 날짜는 건드리지 않음
   if (!r) { cedMatch.classList.add("dis"); setTimeout(() => cedMatch.classList.remove("dis"), 500); return; }
   if (!cfg.cmpPrev) cfg.cmpPrev = [cfg.cmpA, cfg.cmpB, cfg.cmpK || null];   // 처음 추천 받기 전의 내 날짜를 기억 → Reset 으로 되돌림
-  cfg.cmpK = r[3] === cfg.interval ? null : INTERVALS[r[3]] / INTERVALS[cfg.interval];
+  cfg.cmpK = r[3] === cfg.interval ? null : [cfg.interval, r[3]];
   cedA.value = toField(fmtLocal(r[0])); cedB.value = toField(fmtLocal(r[1])); liveApply(); save(); cedPaint();
 };
 cedReset.onclick = () => {
