@@ -359,6 +359,7 @@
     <span class="chip" id="b-ohlc">OHLC</span>
     <span class="chip" id="b-cloud">Cloud</span>
     <span class="chip" id="b-dia">Diamond</span>
+    <span class="chip" id="b-fund">Funding</span>
     <span class="chip" id="b-dual" title="BTC·ETH 같이 보기">BE</span>
     <span class="chip vs" id="b-vs" title="과거 같은 흐름과 비교">PAST</span>
     <span class="chip" id="b-nas" title="NAS100 비교 차트">NAS100</span>
@@ -418,7 +419,7 @@ const IV_LABEL = { "1d": "1D", "3d": "3D", "1w": "1W" };
 const DAILY = ["1d", "3d", "1w"];
 const UP = "#2ebd85", DN = "#f6465d", FG = "#eaecef", DIM = "#848e9c", GRID = "#252a33", CROSS = "#848e9c", CROSS_C = "#eaecef", BGC = "#181a20", TAG = "#474d57";
 const CANDLES = 60, MIN_VIEW = 15, MAX_VIEW = 500, MAX_KEEP = 6000, OLDER_BATCH = 500, PAD_R = 14;
-const cfg = Object.assign({ sym: "BTCUSDT", interval: "1m", view: 60, ohlc: true, cloud: true, dia: true, fcst: true, log: false,
+const cfg = Object.assign({ sym: "BTCUSDT", interval: "1m", view: 60, ohlc: true, cloud: true, dia: true, fund: true, fcst: true, log: false,
                             compare: false, dual: false, cmpOther: false, cmpA: "2026-11-27 23:00", cmpB: "2022-06-02 17:00" },   // 비교 기준 (내 기기 시간)
   (() => { try { return JSON.parse(localStorage.getItem("bticker") || "{}"); } catch (e) { return {}; } })());
 if (!INTERVALS[cfg.interval]) cfg.interval = "1m";
@@ -436,7 +437,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1224-B";
+const BUILD = "1231-A";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -1621,6 +1622,81 @@ function drawPos(ch, y, top, bot, pw, W) {
   tags(cy, [["PnL " + fmtU(pnl), cu(pnl), true], [(p.side === "S" ? "−" : "") + q3(p.qty), sc, false]]); tagR(cy, fmt(p.entry), sc);
   ctx.font = FONT;
 }
+// ================= 펀딩비 줄 (차트 아래. 옵션의 Funding 으로 켜고 끔) =================
+//  막대 하나 = 펀딩 한 구간(보통 8시간)에 적용된 비율, 그 구간의 봉들 아래에 걸쳐 그림. 맨 오른쪽 옅은 막대 = 진행 중인 구간의 예상 비율
+//  봉 하나가 펀딩 구간보다 훨씬 길면(일봉 등) 봉마다 그 안에서 정산된 비율의 평균
+//  기록: 바이낸스 공개 기록(키 없음). 처음 한 번 + 새 정산이 생겼을 때 + 차트를 그보다 과거로 넘겼을 때만 요청 (3초에 한 번 이하)
+const FUND_URL = "https://fapi.binance.com/fapi/v1/fundingRate", fundHist = {};
+const fundOf = s => fundHist[s] || (fundHist[s] = { rows: [], busy: false, next: 0, old: false, fresh: 0 });
+async function fundFetch(sym, q, older) {
+  const f = fundOf(sym), now = Date.now();
+  if (f.busy || now < f.next || now < restUntil || document.hidden) return;
+  f.busy = true; f.next = now + 3000;
+  try {
+    let r;
+    try { r = await fetch(`${FUND_URL}?symbol=${sym}&limit=1000${q}`); } catch (e) { restUntil = Math.max(restUntil, Date.now() + 20e3); throw e; }
+    if (r.status === 429 || r.status === 418) restUntil = Math.max(restUntil, Date.now() + Math.max((+r.headers.get("retry-after") || 0) * 1000, 60e3) + 5000);
+    if (!r.ok) throw new Error("http " + r.status);
+    const rows = (await r.json()).map(k => [Math.floor(k.fundingTime / 6e4) * 6e4, +k.fundingRate]);
+    if (older && rows.length < 2) f.old = true;           // 더 과거 기록 없음
+    const m = new Map(f.rows.map(k => [k[0], k])); for (const k of rows) m.set(k[0], k);
+    f.rows = [...m.values()].sort((a, b) => a[0] - b[0]);
+    if (!older) f.fresh = Date.now();
+    dirty = true;
+  } catch (e) { f.next = Date.now() + 15e3; }
+  f.busy = false;
+}
+function fundNeed(sym, t0) {
+  const f = fundOf(sym), R = f.rows, now = Date.now();
+  if (!R.length) return fundFetch(sym, "", false);
+  const L = R[R.length - 1][0], per = R.length > 1 ? L - R[R.length - 2][0] : 288e5;
+  if (now > L + per + 60e3 && now - f.fresh > 3e5) return fundFetch(sym, "&startTime=" + (L + 6e4), false);   // 새 정산이 생겼을 시각이 지남
+  if (t0 < R[0][0] && !f.old) fundFetch(sym, "&endTime=" + (R[0][0] - 1), true);                            // 화면이 받아 둔 기록보다 과거
+}
+const fundPct = v => (v > 0 ? "+" : "") + (v * 100).toFixed(4) + "%";
+function drawFund(sym, g) {
+  const { t0, ms, step, dx, pw, y0, h } = g, R = fundOf(sym).rows, live = funding[sym];
+  fundNeed(sym, t0);
+  line(0, y0, pw, y0, GRID);
+  const top = y0 + 16, bot = top + h, tEnd = Math.min(t0 + g.n * ms, g.tMax), X = t => (t - t0) / ms * step;
+  const P = [];                                           // 화면에 걸친 구간 [시작, 끝, 비율, 진행 중]
+  if (R.length) {
+    let a = 0, b = R.length; while (a < b) { const m = (a + b) >> 1; if (R[m][0] > t0) b = m; else a = m + 1; }
+    const per0 = R.length > 1 ? R[1][0] - R[0][0] : 288e5;
+    for (let i = a; i < R.length; i++) { const s0 = i ? R[i - 1][0] : R[0][0] - per0; if (s0 >= tEnd) break; P.push([s0, R[i][0], R[i][1], false]); }
+    const L = R[R.length - 1][0];
+    if (live && live[1] > L && L < tEnd) P.push([L, live[1], live[0], true]);
+  }
+  const bars = [], per = P.length ? P[0][1] - P[0][0] : 288e5;   // [왼쪽, 오른쪽, 비율, 진행 중]
+  if (per / ms * step >= 3) {
+    for (const [s0, e0, r, lv] of P) { const x1 = Math.round(X(Math.max(s0, t0 - ms))), x2 = Math.round(X(Math.min(e0, tEnd))); if (x2 > x1) bars.push([x1 + (x2 - x1 >= 4 ? 1 : 0), x2, r, lv]); }
+  } else {
+    const hw = Math.max(0, Math.round((Math.max(1, step * 0.6) - 1) / 2)); let i = 0;
+    for (let j = 0; j < g.n; j++) {
+      const a = t0 + j * ms, b = a + ms; if (a >= tEnd) break;
+      while (i < P.length && P[i][1] <= a) i++;
+      let sum = 0, c = 0, lv = false;
+      for (let q = i; q < P.length && P[q][1] <= b; q++) if (!P[q][3]) { sum += P[q][2]; c++; }
+      if (!c) { const p = P[i]; if (!p || p[0] >= b) continue; sum = p[2]; c = 1; lv = p[3]; }   // 이 봉 안에 정산이 없음 → 걸쳐 있는 구간의 값
+      const wx = Math.round(j * step + step / 2); bars.push([wx - hw, wx + 1 + hw, sum / c, lv]);
+    }
+  }
+  let hi = 0, lo = 0; for (const b of bars) { hi = Math.max(hi, b[2]); lo = Math.min(lo, b[2]); }
+  if (hi - lo < 1e-5) { if (lo < 0) lo = hi - 1e-5; else hi = lo + 1e-5; }
+  const y = v => bot - (v - lo) / (hi - lo) * h, yz = Math.round(y(0));
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
+  if (lo < 0) line(-step, yz, pw + step, yz, GRID);
+  for (const [x1, x2, v, lv] of bars) {
+    const yy = Math.round(y(v)); ctx.globalAlpha = lv ? 0.32 : 0.7;
+    rect(x1, v >= 0 ? Math.min(yy, yz - 1) : yz, x2, v >= 0 ? yz : Math.max(yy, yz + 1), v >= 0 ? UP : DN);
+  }
+  ctx.globalAlpha = 1; ctx.restore();
+  let cur = null;
+  if (g.hover != null) { const xh = X(g.hover); cur = bars.find(b => xh >= b[0] - 1 && xh <= b[1]) || null; }
+  const v = cur ? cur[2] : live && g.tMax > Date.now() - ms ? live[0] : bars.length ? bars[bars.length - 1][2] : null;
+  text("Funding", 4, y0 + 9, DIM); if (v != null) text(fundPct(v), 4 + ctx.measureText("Funding").width + 8, y0 + 9, v > 0 ? UP : v < 0 ? DN : FG);
+  if (bars.length) { if (hi > 0) text((hi * 100).toFixed(4) + "%", pw + 6, top + 4, DIM); if (lo < 0) text((lo * 100).toFixed(4) + "%", pw + 6, bot - 3, DIM); }
+}
 function drawChart(ch, W, H, which) {                   // which: main = 위 차트, cmp = 아래 칸 (같이 보기)
   ctx.font = FONT; ctx.lineWidth = 1;
   const fmt = fmtS(ch.sym), plain = ch.sym === NAS, diaOn = cfg.dia, cloudOn = cfg.cloud;   // NAS100: 지표는 같은 공식 그대로, 포지션 선만 없음
@@ -1638,7 +1714,9 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   const volBar = ind ? Math.max(28, Math.min(52, Math.round(H * 0.085))) : 0, indH = Math.round(volBar * 2 / 3), lower = ind ? 2 * (16 + indH) + 8 : 0;
   const volH = !single ? 0 : ind ? volBar + 20 : Math.max(44, Math.min(90, Math.round(H * 0.17)));
   const sigOn = !!diaOn, stripH = sigOn ? 18 : 0;       // 고점·저점 막대 자리 (다이아를 켰을 때)
-  const right = axW[which] = axFit(fmt(ch.candles[n - 1][4])), top = 8, pw = W - right, bot = H - 20 - lower - volH - stripH, vBot = H - 20 - lower;
+  // 펀딩비 줄 (옵션의 Funding): 맨 아래 시간 줄 바로 위. NAS100 은 기록이 없어 안 그림
+  const fundOn = !!cfg.fund && !plain && H > 150, fGap = ind ? 0 : 4, fBar = !fundOn ? 0 : ind ? indH : Math.max(22, Math.min(40, Math.round(H * 0.09))), fundH = fundOn ? fGap + 16 + fBar + 2 : 0;
+  const right = axW[which] = axFit(fmt(ch.candles[n - 1][4])), top = 8, pw = W - right, bot = H - 20 - fundH - lower - volH - stripH, vBot = H - 20 - fundH - lower;
   const rng = vis.length ? vis : ch.candles.slice(-1);
   let hi = -Infinity, lo = Infinity; for (const k of rng) { hi = Math.max(hi, k[2]); lo = Math.min(lo, k[3]); }
   // 예측 띠: 앞으로 (화면에 보이는 봉 수의 15%쯤 되는) 봉 수 뒤의 가능 범위 [기울기, 10, 25, 75, 90%] → 넓게(멀리) 볼수록 더 먼 앞·더 큰 범위. 최대 2주
@@ -1799,6 +1877,10 @@ function drawChart(ch, W, H, which) {                   // which: main = 위 차
   if (ind) {
     const hk = mouse && mouseOn === which ? Math.min(Math.floor((Math.min(Math.max(mouse[0], 0), pw) - dx) / step), view - 1) - slot0 : -1;
     drawInd(ch, { n: all.length, start, slot0, step, body, dx, pw, y0: vBot + 4, indH, hover: hk >= 0 && hk < vis.length ? hk : vis.length - 1 });
+  }
+  if (fundOn) {
+    const hk = mouse && mouseOn === which ? Math.min(Math.floor((Math.min(Math.max(mouse[0], 0), pw) - dx) / step), view - 1) : -1;
+    drawFund(ch.sym, { t0, ms, n: view + more.length, tMax: lastK[0] + ms, step, dx, pw, y0: H - 20 - fundH + fGap, h: fBar, hover: hk >= 0 ? t0 + hk * ms + ms / 2 : null });
   }
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
   timeLabels(vs, step, pw, H, i => fmtTime(t0 + i * ms));
@@ -2327,6 +2409,7 @@ function paintButtons() {
   document.getElementById("b-ohlc").classList.toggle("on", cfg.ohlc);
   document.getElementById("b-cloud").classList.toggle("on", cfg.cloud);
   document.getElementById("b-dia").classList.toggle("on", cfg.dia);
+  document.getElementById("b-fund").classList.toggle("on", !!cfg.fund);
   document.getElementById("b-nas").classList.toggle("on", !!cfg.nas);
   document.getElementById("b-vs").classList.toggle("dis", cfg.sym === NAS);
   document.getElementById("b-vs").classList.toggle("on", cfg.compare);
@@ -2346,6 +2429,7 @@ document.getElementById("b-ohlc").onclick = toggle("ohlc");
 document.getElementById("b-log").onclick = () => { cfg.log = !cfg.log; save(); paintButtons(); dirty = true; };
 document.getElementById("b-cloud").onclick = toggle("cloud");
 document.getElementById("b-dia").onclick = toggle("dia");
+document.getElementById("b-fund").onclick = toggle("fund");
 const setNas = on => { cfg.nas = on; yz.nas = 1; yo.nas = 0; save(); paintButtons(); resize(); if (nasNeed() && charts[NAS].iv !== cfg.interval) charts[NAS].reset(); };
 document.getElementById("b-nas").onclick = () => setNas(!cfg.nas);
 document.getElementById("nclose").onclick = () => setNas(false);
