@@ -437,7 +437,7 @@ const pad = n => String(n).padStart(2, "0");
 // ================= 깜빡임 원인 기록 (기기 안에만 저장) =================
 //  화면이 스스로 다시 불러와졌는지 · 차트가 비워졌는지 · 크기가 바뀌었는지 · 멈칫했는지를 시각과 함께 적어 둠
 //  위쪽 시계를 빠르게 5번 누르면 목록이 보임 (다시 누르면 닫힘)
-const BUILD = "1231-A";
+const BUILD = "1231-B";
 // 화면 전체 확대 막기 (아이폰은 viewport 설정을 무시하므로 제스처도 직접 막음). 차트 안 두 손가락 확대는 캔버스가 따로 처리
 for (const t of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 document.addEventListener("touchmove", e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
@@ -634,32 +634,41 @@ const latest = {}, prevPx = {}, funding = {}, stats = {}, spotPx = {};
 //  → 뒤로 갈 때 우리가 먼저 닫아 두고, 돌아오는 순간 바로 다시 붙임 (전에는 끊긴 걸 알아챈 뒤 1초·3초 기다렸다 따로따로 붙어서 화면이 여러 번 바뀌었음)
 let wsF = null, wsS = null, wsOff = false;
 const wsLive = w => w && (w.readyState === 0 || w.readyState === 1);
+// 다시 붙는 간격: 연달아 실패하면 2배씩 늘림 (최대 30초). 10초 넘게 붙어 있었던 연결이 끊긴 거면 처음 간격부터
+const wsFail = {};
+function wsRetry(k, fn, base, up) {
+  if (up && Date.now() - up > 10e3) wsFail[k] = 0;
+  const n = wsFail[k] || 0; wsFail[k] = n + 1;
+  setTimeout(fn, Math.min(30e3, base * 2 ** Math.min(n, 5)));
+}
 function connect() {
   if (wsOff || wsLive(wsF)) return;
   const streams = SYMS.map(s => s.toLowerCase()).map(s => `${s}@aggTrade/${s}@markPrice@1s/${s}@ticker`).join("/");
-  const ws = wsF = new WebSocket(`wss://fstream.binance.com/market/stream?streams=${streams}`);
+  const ws = wsF = new WebSocket(`wss://fstream.binance.com/market/stream?streams=${streams}`); let up = 0;
+  ws.onopen = () => { up = Date.now(); };
   ws.onmessage = e => {
     const d = JSON.parse(e.data).data;
     if (d.e === "markPriceUpdate") { funding[d.s] = [+d.r, +d.T]; }
     else if (d.e === "24hrTicker") stats[d.s] = { P: +d.P, h: +d.h, l: +d.l, v: +d.v, q: +d.q };
     else { latest[d.s] = d.p; if (charts[d.s]) charts[d.s].addVol(+d.q, +d.T); }
   };
-  ws.onclose = () => { if (wsF === ws) wsF = null; if (wsOff) return; diag.add("ws", "futures closed"); setTimeout(connect, 1000); };
+  ws.onclose = () => { if (wsF === ws) wsF = null; if (wsOff) return; diag.add("ws", "futures closed"); wsRetry("f", connect, 1000, up); };
 }
 connect();
 function connectSpot() {                                  // 현물 가격 (선물 가격 옆에 비교용으로 표시)
   if (wsOff || wsLive(wsS)) return;
-  const ws = wsS = new WebSocket("wss://stream.binance.com:9443/stream?streams=" + SYMS.map(s => s.toLowerCase() + "@miniTicker").join("/"));
+  const ws = wsS = new WebSocket("wss://stream.binance.com:9443/stream?streams=" + SYMS.map(s => s.toLowerCase() + "@miniTicker").join("/")); let up = 0;
+  ws.onopen = () => { up = Date.now(); };
   ws.onmessage = e => { const d = JSON.parse(e.data).data; if (d && d.s) spotPx[d.s] = +d.c; };
-  ws.onclose = () => { if (wsS === ws) wsS = null; if (wsOff) return; diag.add("ws", "spot closed"); setTimeout(connectSpot, 3000); };
+  ws.onclose = () => { if (wsS === ws) wsS = null; if (wsOff) return; diag.add("ws", "spot closed"); wsRetry("s", connectSpot, 3000, up); };
 }
 connectSpot();
 // NAS100 실시간: 체결가 + 펀딩(1시간마다)·24시간 거래량. 30초마다 ping 을 보내야 끊기지 않음
 let wsH = null; const nasDay = { at: 0, h: 0, l: 0 };
 function connectHL() {
   if (wsOff || wsLive(wsH)) return;
-  const ws = wsH = new WebSocket("wss://api.hyperliquid.xyz/ws");
-  ws.onopen = () => { for (const type of ["trades", "activeAssetCtx"]) ws.send(JSON.stringify({ method: "subscribe", subscription: { type, coin: HL_COIN } })); };
+  const ws = wsH = new WebSocket("wss://api.hyperliquid.xyz/ws"); let up = 0;
+  ws.onopen = () => { up = Date.now(); for (const type of ["trades", "activeAssetCtx"]) ws.send(JSON.stringify({ method: "subscribe", subscription: { type, coin: HL_COIN } })); };
   ws.onmessage = e => {
     let m; try { m = JSON.parse(e.data); } catch (err) { return; }
     if (m.channel === "trades" && Array.isArray(m.data)) { for (const t of m.data) { latest[NAS] = t.px; if (charts[NAS]) charts[NAS].addVol(+t.sz, +t.time); } }
@@ -670,7 +679,7 @@ function connectHL() {
       funding[NAS] = [+c.funding || 0, Math.ceil((Date.now() + 1) / 36e5) * 36e5];
     }
   };
-  ws.onclose = () => { if (wsH === ws) wsH = null; if (wsOff) return; setTimeout(connectHL, 2000); };
+  ws.onclose = () => { if (wsH === ws) wsH = null; if (wsOff) return; wsRetry("h", connectHL, 2000, up); };
 }
 connectHL();
 async function hlDay() {                                  // 24시간 고가·저가 (15분봉 96개에서). 2분에 한 번
@@ -1653,6 +1662,7 @@ function fundNeed(sym, t0) {
   if (now > L + per + 60e3 && now - f.fresh > 3e5) return fundFetch(sym, "&startTime=" + (L + 6e4), false);   // 새 정산이 생겼을 시각이 지남
   if (t0 < R[0][0] && !f.old) fundFetch(sym, "&endTime=" + (R[0][0] - 1), true);                            // 화면이 받아 둔 기록보다 과거
 }
+const FUND_BASE = 1.00001e-4;                             // 기본 비율 0.01% (이걸 넘는지로 막대 색을 나눔)
 const fundPct = v => (v > 0 ? "+" : "") + (v * 100).toFixed(4) + "%";
 function drawFund(sym, g) {
   const { t0, ms, step, dx, pw, y0, h } = g, R = fundOf(sym).rows, live = funding[sym];
@@ -1686,9 +1696,11 @@ function drawFund(sym, g) {
   const y = v => bot - (v - lo) / (hi - lo) * h, yz = Math.round(y(0));
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, pw, 9999); ctx.clip(); ctx.translate(dx, 0);
   if (lo < 0) line(-step, yz, pw + step, yz, GRID);
+  // 색: 기본 비율(±0.01%) 이내는 옅게, 넘으면 진하게. 진행 중인 구간(예상 비율)은 속이 빈 테두리
   for (const [x1, x2, v, lv] of bars) {
-    const yy = Math.round(y(v)); ctx.globalAlpha = lv ? 0.32 : 0.7;
-    rect(x1, v >= 0 ? Math.min(yy, yz - 1) : yz, x2, v >= 0 ? yz : Math.max(yy, yz + 1), v >= 0 ? UP : DN);
+    const yy = Math.round(y(v)), ya = v >= 0 ? Math.min(yy, yz - 1) : yz, yb = v >= 0 ? yz : Math.max(yy, yz + 1), col = v >= 0 ? UP : DN, big = Math.abs(v) > FUND_BASE;
+    if (lv && x2 - x1 >= 5 && yb - ya >= 3) { ctx.globalAlpha = big ? 1 : 0.6; ctx.strokeStyle = col; ctx.strokeRect(x1 + .5, ya + .5, x2 - x1 - 1, yb - ya - 1); }
+    else { ctx.globalAlpha = big ? 1 : 0.36; rect(x1, ya, x2, yb, col); }
   }
   ctx.globalAlpha = 1; ctx.restore();
   let cur = null;
